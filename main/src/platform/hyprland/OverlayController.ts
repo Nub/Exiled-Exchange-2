@@ -10,7 +10,7 @@ const OVERLAY_TITLE = "Exiled Exchange 2";
 const LUA_WINDOW_RULE = `hl.window_rule({
   name = "ee2-overlay",
   match = { title = "^(${OVERLAY_TITLE})$", xwayland = true },
-  float = true, pin = true, no_initial_focus = true, no_focus = true,
+  float = true, no_initial_focus = true, no_focus = true,
   border_size = 0, rounding = 0,
   no_blur = true, no_shadow = true, no_anim = true, no_dim = true,
   opacity = "1.0 override 1.0 override 1.0 override",
@@ -23,6 +23,7 @@ interface HyprlandClient {
   xwayland: boolean;
   at: [number, number];
   size: [number, number];
+  workspace: { id: number; name: string };
 }
 
 /**
@@ -40,6 +41,7 @@ export class HyprlandOverlayController {
   private refreshTimer?: NodeJS.Timeout;
   private isRefreshing = false;
   private isStale = false;
+  private raisedAddress?: string;
 
   constructor(private ipc: HyprlandIpc) {
     ipc.on("ready", () => {
@@ -159,6 +161,8 @@ export class HyprlandOverlayController {
       (c) => c.mapped && c.xwayland && c.title === OVERLAY_TITLE,
     );
 
+    if (!this.overlay) this.raisedAddress = undefined;
+
     if (!this.target) {
       if (hadTarget) {
         this.targetHasFocus = false;
@@ -176,6 +180,7 @@ export class HyprlandOverlayController {
     this.syncBounds();
 
     const hasFocus = active.address === this.target.address;
+    if (hasFocus && this.focusNext === "target") this.focusNext = undefined;
     if (hasFocus && !this.targetHasFocus) {
       this.targetHasFocus = true;
       this.focusNext = undefined;
@@ -189,7 +194,11 @@ export class HyprlandOverlayController {
         this.targetHasFocus = false;
         this.events.emit("blur");
       }
-      if (!isOverlayActive && this.focusNext === undefined) {
+      const isLeaving =
+        this.focusNext === undefined ||
+        (active.workspace !== undefined &&
+          active.workspace.id !== this.target.workspace.id);
+      if (!isOverlayActive && isLeaving) {
         this.window?.hide();
       } else if (isOverlayActive) {
         // from now on, losing focus to any other window hides the overlay
@@ -200,7 +209,19 @@ export class HyprlandOverlayController {
 
   private syncBounds() {
     if (!this.overlay || !this.target) return;
-    const { at, size } = this.target;
+    const { at, size, workspace } = this.target;
+    if (
+      this.raisedAddress !== this.overlay.address ||
+      this.overlay.workspace.id !== workspace.id
+    ) {
+      // Not pinned, because it would be visible on all workspaces. Instead keep
+      // it on the same workspace, and raise to be allowed over fullscreen game.
+      this.raisedAddress = this.overlay.address;
+      const window = `window = "address:${this.overlay.address}"`;
+      this.ipc.eval(`
+        hl.dispatch(hl.dsp.window.move({ workspace = "${workspace.id < 0 ? `name:${workspace.name}` : workspace.id}", follow = false, ${window} }))
+        hl.dispatch(hl.dsp.window.alter_zorder({ mode = "top", ${window} }))`);
+    }
     if (
       this.overlay.at.every((v, i) => v === at[i]) &&
       this.overlay.size.every((v, i) => v === size[i])
