@@ -1,7 +1,6 @@
 "use strict";
 
 import { app, systemPreferences } from "electron";
-import { uIOhook } from "uiohook-napi";
 import os from "node:os";
 import { startServer, eventPipe, server } from "./server";
 import { Logger } from "./RemoteLogger";
@@ -16,6 +15,7 @@ import { GameLogWatcher } from "./host-files/GameLogWatcher";
 import { HttpProxy } from "./proxy";
 import { installExtension, VUEJS_DEVTOOLS } from "electron-devtools-installer";
 import { FileWriter } from "./host-files/FileWriter";
+import { isHyprland, setupPlatform, startPlatform } from "./platform";
 
 if (!app.requestSingleInstanceLock()) {
   app.exit();
@@ -25,6 +25,7 @@ if (process.platform !== "darwin") {
   app.disableHardwareAcceleration();
 }
 app.enableSandbox();
+setupPlatform();
 let tray: AppTray;
 
 (async () => {
@@ -93,7 +94,7 @@ let tray: AppTray;
       async () => {
         const overlay = new OverlayWindow(eventPipe, logger, poeWindow);
         // eslint-disable-next-line no-new
-        new OverlayVisibility(eventPipe, overlay, gameConfig);
+        if (!isHyprland) new OverlayVisibility(eventPipe, overlay, gameConfig);
         const shortcuts = await Shortcuts.create(
           logger,
           overlay,
@@ -124,8 +125,8 @@ let tray: AppTray;
             fileWriter.restart(cfg.libraryAlpha, cfg.libraryOutputPath);
           },
         );
-        uIOhook.start();
-        console.log("uIOhook started");
+        startPlatform();
+        console.log("Input started");
         const port = await startServer(appUpdater, logger);
         // TODO: move up (currently crashes)
         logger.write(`info ${os.type()} ${os.release} / v${app.getVersion()}`);

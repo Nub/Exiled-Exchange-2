@@ -1,9 +1,7 @@
 import path from "path";
 import { BrowserWindow, dialog, shell, Menu } from "electron";
-import {
-  OverlayController,
-  OVERLAY_WINDOW_OPTS,
-} from "electron-overlay-window";
+import { OVERLAY_WINDOW_OPTS } from "electron-overlay-window";
+import { overlayController as OverlayController } from "../platform";
 import type { ServerEvents } from "../server";
 import type { Logger } from "../RemoteLogger";
 import type { GameWindow } from "./GameWindow";

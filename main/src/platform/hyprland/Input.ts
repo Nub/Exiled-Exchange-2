@@ -1,0 +1,244 @@
+import { EventEmitter } from "node:events";
+import type { Point } from "electron";
+import { UiohookKey } from "uiohook-napi";
+import type { HyprlandIpc, PointerState } from "./Ipc";
+import type { HyprlandOverlayController } from "./OverlayController";
+
+const POINTER_POLL_MS = 33;
+const XKB_OFFSET = 8;
+
+// uiohook codes are the same as evdev, except for keys with extended scancode
+const EXTENDED_TO_EVDEV: Record<number, number> = {
+  [UiohookKey.CtrlRight]: 97,
+  [UiohookKey.AltRight]: 100,
+  [UiohookKey.Home]: 102,
+  [UiohookKey.ArrowUp]: 103,
+  [UiohookKey.PageUp]: 104,
+  [UiohookKey.ArrowLeft]: 105,
+  [UiohookKey.ArrowRight]: 106,
+  [UiohookKey.End]: 107,
+  [UiohookKey.ArrowDown]: 108,
+  [UiohookKey.PageDown]: 109,
+  [UiohookKey.Insert]: 110,
+  [UiohookKey.Delete]: 111,
+  [UiohookKey.NumpadDivide]: 98,
+  [UiohookKey.Meta]: 125,
+};
+for (let i = 13; i <= 24; ++i) {
+  EXTENDED_TO_EVDEV[UiohookKey[`F${i}` as "F13"]] = 183 + (i - 13);
+}
+
+const MODIFIERS: Record<number, string> = {
+  [UiohookKey.Ctrl]: "CTRL",
+  [UiohookKey.Shift]: "SHIFT",
+  [UiohookKey.Alt]: "ALT",
+};
+
+const KEYSYMS: Record<string, string> = {
+  Backspace: "BackSpace",
+  Enter: "Return",
+  CapsLock: "Caps_Lock",
+  Space: "space",
+  PageUp: "Prior",
+  PageDown: "Next",
+  ArrowLeft: "Left",
+  ArrowRight: "Right",
+  ArrowUp: "Up",
+  ArrowDown: "Down",
+  Semicolon: "semicolon",
+  Equal: "equal",
+  Comma: "comma",
+  Minus: "minus",
+  Period: "period",
+  Slash: "slash",
+  Backquote: "grave",
+  BracketLeft: "bracketleft",
+  Backslash: "backslash",
+  BracketRight: "bracketright",
+  Quote: "apostrophe",
+};
+
+function toXkbCode(key: number) {
+  return (EXTENDED_TO_EVDEV[key] ?? key) + XKB_OFFSET;
+}
+
+function shortcutToBind(shortcut: string): string | undefined {
+  const keys = shortcut.split(" + ").map((key) => {
+    if (key === "Ctrl" || key === "Shift" || key === "Alt") {
+      return key.toUpperCase();
+    }
+    const code = UiohookKey[key as keyof typeof UiohookKey] as
+      | number
+      | undefined;
+    if (code === undefined) return undefined;
+    // keysym of numpad keys depends on NumLock
+    if (key.startsWith("Numpad")) return `code:${toXkbCode(code)}`;
+    return KEYSYMS[key] ?? key;
+  });
+  return keys.includes(undefined) ? undefined : keys.join(" + ");
+}
+
+function shortcutToId(shortcut: string) {
+  return `key:${shortcut.replaceAll(" ", "")}`;
+}
+
+/**
+ * Subset of `uIOhook` that is needed to interact with the game. Only sees
+ * pointer while someone listens to it, and doesn't see keyboard at all.
+ */
+export class HyprlandInput extends EventEmitter {
+  // Lua code by id, compositor forgets binds when its config is reloaded
+  private binds = new Map<string, string>();
+  private callbacks = new Map<string, (cursor: Point) => void>();
+  private heldModifiers = new Set<number>();
+  private shortcutModifiers = new Map<string, number[]>();
+  private pointerTimer?: NodeJS.Timeout;
+  private lastPointer?: PointerState;
+  private stashScroll = false;
+
+  constructor(
+    private ipc: HyprlandIpc,
+    private overlay: HyprlandOverlayController,
+  ) {
+    super();
+    ipc.on("emit", this.handleEmit);
+    ipc.on("ready", () => {
+      for (const lua of this.binds.values()) ipc.eval(lua);
+    });
+    this.on("newListener", (name) => {
+      if (name === "mousemove") this.startPointer();
+    });
+    this.on("removeListener", () => {
+      if (!this.listenerCount("mousemove")) this.stopPointer();
+    });
+  }
+
+  keyToggle(key: number, state: "down" | "up") {
+    if (key in MODIFIERS) {
+      if (state === "down") this.heldModifiers.add(key);
+      else this.heldModifiers.delete(key);
+    }
+    this.sendKeys([[key, state]]);
+  }
+
+  keyTap(key: number, modifiers: number[] = []) {
+    const added = modifiers.filter((mod) => !this.heldModifiers.has(mod));
+    added.forEach((mod) => {
+      this.keyToggle(mod, "down");
+    });
+    this.sendKeys([
+      [key, "down"],
+      [key, "up"],
+    ]);
+    added.forEach((mod) => {
+      this.keyToggle(mod, "up");
+    });
+  }
+
+  registerShortcut(shortcut: string, cb: (cursor: Point) => void): boolean {
+    const keys = shortcutToBind(shortcut);
+    if (!keys) return false;
+    const id = shortcutToId(shortcut);
+    this.callbacks.set(id, cb);
+    this.shortcutModifiers.set(
+      id,
+      shortcut
+        .split(" + ")
+        .map((key) => UiohookKey[key as keyof typeof UiohookKey])
+        .filter((key) => key in MODIFIERS),
+    );
+    this.bind(id, keys);
+    return true;
+  }
+
+  unregisterShortcut(shortcut: string) {
+    const id = shortcutToId(shortcut);
+    if (this.callbacks.delete(id)) {
+      this.unbind(id);
+    }
+  }
+
+  unregisterShortcuts() {
+    for (const id of this.callbacks.keys()) {
+      this.unbind(id);
+    }
+    this.callbacks.clear();
+  }
+
+  setWheelEnabled(isEnabled: boolean) {
+    if (this.stashScroll === isEnabled) return;
+    this.stashScroll = isEnabled;
+    for (const direction of ["up", "down"]) {
+      const id = `wheel:${direction}`;
+      if (isEnabled) {
+        this.bind(id, `CTRL + mouse_${direction}`, "{ non_consuming = true }");
+      } else {
+        this.unbind(id);
+      }
+    }
+  }
+
+  private bind(id: string, keys: string, opts = "nil") {
+    const lua = `_G.__ee2.bind("${id}", "${keys}", ${opts})`;
+    this.binds.set(id, lua);
+    this.ipc.eval(lua);
+  }
+
+  private unbind(id: string) {
+    this.binds.delete(id);
+    this.ipc.eval(`_G.__ee2.unbind("${id}")`);
+  }
+
+  private sendKeys(keys: Array<[number, "down" | "up"]>) {
+    const address = this.overlay.targetAddress;
+    if (!address) return;
+    const mods = Array.from(this.heldModifiers, (key) => MODIFIERS[key]);
+    this.ipc.eval(
+      keys
+        .map(
+          ([key, state]) =>
+            `hl.dispatch(hl.dsp.send_key_state({ mods = "${mods.join(" ")}", key = "code:${toXkbCode(key)}", state = "${state}", window = "address:${address}" }))`,
+        )
+        .join("\n"),
+    );
+  }
+
+  private startPointer() {
+    if (this.pointerTimer) return;
+    this.lastPointer = undefined;
+    this.pointerTimer = setInterval(() => {
+      this.ipc.eval('_G.__ee2.emit("pointer")');
+    }, POINTER_POLL_MS);
+    this.bind(
+      "click",
+      "mouse:272",
+      "{ non_consuming = true, ignore_mods = true }",
+    );
+  }
+
+  private stopPointer() {
+    if (!this.pointerTimer) return;
+    clearInterval(this.pointerTimer);
+    this.pointerTimer = undefined;
+    this.unbind("click");
+  }
+
+  private readonly handleEmit = (id: string, raw: PointerState) => {
+    const e = { ...raw, ...this.overlay.toDipPoint(raw) };
+    if (id === "pointer") {
+      const last = this.lastPointer;
+      this.lastPointer = e;
+      if (last && (last.x !== e.x || last.y !== e.y)) this.emit("mousemove", e);
+    } else if (id === "click") {
+      this.emit("mousedown", e);
+    } else if (id.startsWith("wheel:")) {
+      this.emit("wheel", { ...e, rotation: id === "wheel:down" ? 1 : -1 });
+    } else {
+      const onPress = this.callbacks.get(id);
+      if (!onPress) return;
+      this.heldModifiers = new Set(this.shortcutModifiers.get(id));
+      onPress({ x: e.x, y: e.y });
+      this.heldModifiers.clear();
+    }
+  };
+}

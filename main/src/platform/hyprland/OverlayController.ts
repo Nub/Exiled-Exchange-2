@@ -1,0 +1,215 @@
+import { EventEmitter } from "node:events";
+import type { BrowserWindow, Point, Rectangle } from "electron";
+import type { HyprlandIpc } from "./Ipc";
+
+const REFRESH_DEBOUNCE_MS = 10;
+// Hyprland has no event for resized windows
+const REFRESH_INTERVAL_MS = 1000;
+const OVERLAY_TITLE = "Exiled Exchange 2";
+
+const LUA_WINDOW_RULE = `hl.window_rule({
+  name = "ee2-overlay",
+  match = { title = "^(${OVERLAY_TITLE})$", xwayland = true },
+  float = true, pin = true, no_initial_focus = true, no_focus = true,
+  border_size = 0, rounding = 0,
+  no_blur = true, no_shadow = true, no_anim = true, no_dim = true,
+  opacity = "1.0 override 1.0 override 1.0 override",
+})`;
+
+interface HyprlandClient {
+  address: string;
+  title: string;
+  mapped: boolean;
+  xwayland: boolean;
+  at: [number, number];
+  size: [number, number];
+}
+
+/**
+ * Same interface as `OverlayController` from `electron-overlay-window`, which
+ * can only see X11 windows. Overlay itself is still an XWayland window.
+ */
+export class HyprlandOverlayController {
+  readonly events = new EventEmitter();
+  private window?: BrowserWindow;
+  private targetTitle?: string;
+  private target?: HyprlandClient;
+  private overlay?: HyprlandClient;
+  private targetHasFocus = false;
+  private focusNext?: "overlay" | "target";
+  private refreshTimer?: NodeJS.Timeout;
+  private isRefreshing = false;
+  private isStale = false;
+
+  constructor(private ipc: HyprlandIpc) {
+    ipc.on("ready", () => {
+      ipc.eval(LUA_WINDOW_RULE);
+      this.scheduleRefresh();
+    });
+    ipc.on("windows-changed", () => {
+      this.scheduleRefresh();
+    });
+  }
+
+  get targetAddress() {
+    return this.target?.address;
+  }
+
+  /** In DIP, same coordinate space as `window.screenX` in renderer. */
+  get targetBounds(): Rectangle {
+    return (
+      this.window?.getContentBounds() ?? {
+        x: this.target?.at[0] ?? 0,
+        y: this.target?.at[1] ?? 0,
+        width: this.target?.size[0] ?? 0,
+        height: this.target?.size[1] ?? 0,
+      }
+    );
+  }
+
+  /** Compositor's layout and XWayland can have different scale and origin. */
+  toDipPoint(point: Point): Point {
+    if (!this.target) return point;
+    const { at, size } = this.target;
+    const bounds = this.targetBounds;
+    return {
+      x: Math.round(bounds.x + ((point.x - at[0]) / size[0]) * bounds.width),
+      y: Math.round(bounds.y + ((point.y - at[1]) / size[1]) * bounds.height),
+    };
+  }
+
+  attachByTitle(window: BrowserWindow | undefined, title: string) {
+    this.window = window;
+    this.targetTitle = title;
+    window?.setIgnoreMouseEvents(true);
+    setInterval(() => {
+      if (this.target) this.scheduleRefresh();
+    }, REFRESH_INTERVAL_MS);
+    this.scheduleRefresh();
+  }
+
+  activateOverlay() {
+    if (!this.overlay) return;
+    this.focusNext = "overlay";
+    this.setInteractable(true);
+    this.focus(this.overlay);
+  }
+
+  focusTarget() {
+    this.focusNext = "target";
+    this.setInteractable(false);
+    if (this.target) this.focus(this.target);
+  }
+
+  screenshot(): Buffer {
+    throw new Error("Not supported on Hyprland");
+  }
+
+  // Hyprland doesn't respect input shape set by `setIgnoreMouseEvents`,
+  // without `no_focus` overlay would steal all clicks from the game.
+  private setInteractable(isInteractable: boolean) {
+    this.window?.setIgnoreMouseEvents(!isInteractable);
+    if (!this.overlay) return;
+    this.ipc.eval(
+      `hl.dispatch(hl.dsp.window.set_prop({ prop = "no_focus", value = "${isInteractable ? 0 : 1}", window = "address:${this.overlay.address}" }))`,
+    );
+  }
+
+  private focus(client: HyprlandClient) {
+    // Focusing a window moves the cursor to its center, put it back
+    this.ipc.eval(`
+      local p = hl.get_cursor_pos()
+      hl.dispatch(hl.dsp.focus({ window = "address:${client.address}" }))
+      hl.dispatch(hl.dsp.cursor.move({ x = p.x, y = p.y }))`);
+  }
+
+  private scheduleRefresh() {
+    if (!this.targetTitle) return;
+    if (this.isRefreshing) {
+      this.isStale = true;
+      return;
+    }
+    if (this.refreshTimer) return;
+    this.refreshTimer = setTimeout(async () => {
+      this.refreshTimer = undefined;
+      this.isRefreshing = true;
+      try {
+        await this.refresh();
+      } catch (e) {
+        console.error(`[Hyprland] ${(e as Error).message}`);
+      }
+      this.isRefreshing = false;
+      if (this.isStale) {
+        this.isStale = false;
+        this.scheduleRefresh();
+      }
+    }, REFRESH_DEBOUNCE_MS);
+  }
+
+  private async refresh() {
+    const [clients, active] = await Promise.all([
+      this.ipc.requestJson<HyprlandClient[]>("clients"),
+      this.ipc.requestJson<Partial<HyprlandClient>>("activewindow"),
+    ]);
+    const hadTarget = this.target !== undefined;
+    this.target =
+      clients.find((c) => c.address === this.target?.address) ??
+      clients.find((c) => c.mapped && c.title === this.targetTitle);
+    this.overlay = clients.find(
+      (c) => c.mapped && c.xwayland && c.title === OVERLAY_TITLE,
+    );
+
+    if (!this.target) {
+      if (hadTarget) {
+        this.targetHasFocus = false;
+        this.window?.hide();
+        this.events.emit("blur");
+        this.events.emit("detach");
+      }
+      return;
+    }
+
+    if (!hadTarget) {
+      this.window?.showInactive();
+      this.events.emit("attach", { hasAccess: undefined });
+    }
+    this.syncBounds();
+
+    const hasFocus = active.address === this.target.address;
+    if (hasFocus && !this.targetHasFocus) {
+      this.targetHasFocus = true;
+      this.focusNext = undefined;
+      this.setInteractable(false);
+      this.window?.showInactive();
+      this.events.emit("focus");
+    } else if (!hasFocus) {
+      const isOverlayActive =
+        this.overlay !== undefined && active.address === this.overlay.address;
+      if (this.targetHasFocus) {
+        this.targetHasFocus = false;
+        this.events.emit("blur");
+      }
+      if (!isOverlayActive && this.focusNext === undefined) {
+        this.window?.hide();
+      } else if (isOverlayActive) {
+        // from now on, losing focus to any other window hides the overlay
+        this.focusNext = undefined;
+      }
+    }
+  }
+
+  private syncBounds() {
+    if (!this.overlay || !this.target) return;
+    const { at, size } = this.target;
+    if (
+      this.overlay.at.every((v, i) => v === at[i]) &&
+      this.overlay.size.every((v, i) => v === size[i])
+    ) {
+      return;
+    }
+    const window = `window = "address:${this.overlay.address}"`;
+    this.ipc.eval(`
+      hl.dispatch(hl.dsp.window.resize({ x = ${size[0]}, y = ${size[1]}, ${window} }))
+      hl.dispatch(hl.dsp.window.move({ x = ${at[0]}, y = ${at[1]}, ${window} }))`);
+  }
+}
