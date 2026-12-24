@@ -1,11 +1,11 @@
 import { EventEmitter } from "node:events";
 import type { BrowserWindow, Point, Rectangle } from "electron";
-import type { HyprlandIpc } from "./Ipc";
+import { OVERLAY_TITLE, type HyprlandIpc } from "./Ipc";
 
 const REFRESH_DEBOUNCE_MS = 10;
 // Hyprland has no event for resized windows
 const REFRESH_INTERVAL_MS = 1000;
-const OVERLAY_TITLE = "Exiled Exchange 2";
+const ACTIVATION_TIMEOUT_MS = 500;
 
 const LUA_WINDOW_RULE = `hl.window_rule({
   name = "ee2-overlay",
@@ -59,6 +59,8 @@ export class HyprlandOverlayController {
   private targetHasFocus = false;
   private focusNext?: "overlay" | "target";
   private isActivationPending = false;
+  private isInteractable = false;
+  private activatedAt = 0;
   private refreshTimer?: NodeJS.Timeout;
   private isRefreshing = false;
   private isStale = false;
@@ -113,6 +115,7 @@ export class HyprlandOverlayController {
 
   activateOverlay() {
     this.focusNext = "overlay";
+    this.activatedAt = Date.now();
     this.setInteractable(true);
     // Overlay that was hidden until now is not known to compositor yet
     this.isActivationPending = !this.overlay;
@@ -133,12 +136,31 @@ export class HyprlandOverlayController {
 
   // Hyprland doesn't respect input shape set by `setIgnoreMouseEvents`,
   // without `no_focus` overlay would steal all clicks from the game.
-  private setInteractable(isInteractable: boolean) {
+  private async setInteractable(isInteractable: boolean) {
+    this.isInteractable = isInteractable;
     this.window?.setIgnoreMouseEvents(!isInteractable);
     if (!this.overlay) return;
-    this.ipc.eval(
+    await this.ipc.eval(
       `hl.dispatch(hl.dsp.window.set_prop({ prop = "no_focus", value = "${isInteractable ? 0 : 1}", window = "address:${this.overlay.address}" }))`,
     );
+  }
+
+  // Hyprland remembers the property while the window is hidden, when we can't
+  // change it. If it is wrong, invisible overlay takes the mouse from the game.
+  private async syncInteractable() {
+    if (!this.overlay) return;
+    const prop = await this.ipc.requestJson<{ no_focus: boolean }>(
+      `getprop address:${this.overlay.address} no_focus`,
+    );
+    if (prop.no_focus === this.isInteractable) {
+      await this.setInteractable(this.isInteractable);
+    }
+  }
+
+  private async hideOverlay() {
+    await this.setInteractable(false);
+    // could have been activated in the meantime
+    if (!this.isInteractable) this.window?.hide();
   }
 
   private focus(client: HyprlandClient) {
@@ -191,7 +213,7 @@ export class HyprlandOverlayController {
       this.isActivationPending = false;
       if (hadTarget) {
         this.targetHasFocus = false;
-        this.window?.hide();
+        await this.hideOverlay();
         this.events.emit("blur");
         this.events.emit("detach");
       }
@@ -206,16 +228,22 @@ export class HyprlandOverlayController {
 
     const hasFocus = active.address === this.target.address;
     if (hasFocus && this.focusNext === "target") this.focusNext = undefined;
-    if (hasFocus && !this.targetHasFocus) {
+    const isActivationLost =
+      this.isInteractable &&
+      Date.now() - this.activatedAt > ACTIVATION_TIMEOUT_MS;
+    const isOverlayActive =
+      this.overlay !== undefined && active.address === this.overlay.address;
+    if (hasFocus && (!this.targetHasFocus || isActivationLost)) {
       this.targetHasFocus = true;
       this.focusNext = undefined;
       this.isActivationPending = false;
       this.setInteractable(false);
       this.window?.showInactive();
       this.events.emit("focus");
+    } else if (isOverlayActive && !this.isInteractable) {
+      // It took focus on its own
+      this.focus(this.target);
     } else if (!hasFocus) {
-      const isOverlayActive =
-        this.overlay !== undefined && active.address === this.overlay.address;
       if (this.targetHasFocus) {
         this.targetHasFocus = false;
         this.events.emit("blur");
@@ -225,7 +253,7 @@ export class HyprlandOverlayController {
         (active.workspace !== undefined &&
           !isSameWorkspace(active.workspace, this.target.workspace));
       if (!isOverlayActive && isLeaving) {
-        this.window?.hide();
+        await this.hideOverlay();
       } else if (isOverlayActive) {
         // from now on, losing focus to any other window hides the overlay
         this.focusNext = undefined;
@@ -233,6 +261,7 @@ export class HyprlandOverlayController {
     }
 
     if (this.isActivationPending && this.overlay) this.activateOverlay();
+    await this.syncInteractable();
   }
 
   private syncBounds() {
