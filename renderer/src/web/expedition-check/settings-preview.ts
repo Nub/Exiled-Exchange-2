@@ -8,10 +8,20 @@ function rune(
   runeId: string | null,
   rating: ResolvedRune["rating"],
 ): ResolvedRune {
-  return { index, runeId, rating, why: null, carriesForward: null, tier: "none" };
+  return {
+    index,
+    runeId,
+    rating,
+    why: null,
+    carriesForward: null,
+    tier: "none",
+  };
 }
 
-export const PREVIEW_ROWS: Array<{ row: ExpeditionRowData; priceClass: string }> = [
+export const PREVIEW_ROWS: Array<{
+  row: ExpeditionRowData;
+  priceClass: string;
+}> = [
   {
     priceClass: "text-red-400",
     row: {

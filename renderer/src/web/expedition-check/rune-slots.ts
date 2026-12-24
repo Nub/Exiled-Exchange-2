@@ -68,7 +68,10 @@ export function slotGoldShares(
   if (!Number.isInteger(count) || count < 1) return null;
   // cellPitch (fraction of the region's width), when given, is the pitch of the
   // strip's own detected cells; null when the extent disagrees with it.
-  if (cellPitch !== undefined && !(Math.abs(strip.width / (count * cellPitch) - 1) <= CELL_PITCH_TOLERANCE))
+  if (
+    cellPitch !== undefined &&
+    !(Math.abs(strip.width / (count * cellPitch) - 1) <= CELL_PITCH_TOLERANCE)
+  )
     return null;
   if (strip.goldProfile.length !== GOLD_BINS) return null;
   if (!(strip.height > 0) || !(regionAspect > 0)) return null;
@@ -78,7 +81,8 @@ export function slotGoldShares(
   const p = strip.goldProfile;
   const peak = (from: number, to: number) => {
     let best = 0;
-    for (let b = Math.max(0, from); b < Math.min(GOLD_BINS, to); b++) best = Math.max(best, p[b]);
+    for (let b = Math.max(0, from); b < Math.min(GOLD_BINS, to); b++)
+      best = Math.max(best, p[b]);
     return best;
   };
   const per = GOLD_BINS / count;
@@ -109,5 +113,7 @@ export function slotsForStrip(
 ): { gilded: boolean | null }[] | null {
   const shares = slotGoldShares(strip, count, regionAspect, cellPitch);
   if (!shares) return null;
-  return shares.map((s) => ({ gilded: s >= GILDED_MIN ? true : s <= PLAIN_MAX ? false : null }));
+  return shares.map((s) => ({
+    gilded: s >= GILDED_MIN ? true : s <= PLAIN_MAX ? false : null,
+  }));
 }

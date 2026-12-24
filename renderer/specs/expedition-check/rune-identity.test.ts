@@ -21,7 +21,10 @@ import { runeVerdict, moreUrgent } from "@/web/expedition-check/rune-value";
 const realTable: CombinationTable = JSON.parse(
   readFileSync(
     fileURLToPath(
-      new URL("../../public/data/expedition/rune-combinations.json", import.meta.url),
+      new URL(
+        "../../public/data/expedition/rune-combinations.json",
+        import.meta.url,
+      ),
     ),
     "utf8",
   ),
@@ -101,14 +104,20 @@ describe("normalizeComboRowText", () => {
   it("never mistakes a real name for a garbled quantity marker", () => {
     // "Perfect Chaos Orb" and "Chaos Orb" are DIFFERENT recipes, so dropping a
     // leading word here would resolve to the wrong runes entirely.
-    expect(normalizeComboRowText("1x Perfect Chaos Orb").cleaned).toBe("Perfect Chaos Orb");
-    expect(normalizeComboRowText("Perfect Chaos Orb").cleaned).toBe("Perfect Chaos Orb");
+    expect(normalizeComboRowText("1x Perfect Chaos Orb").cleaned).toBe(
+      "Perfect Chaos Orb",
+    );
+    expect(normalizeComboRowText("Perfect Chaos Orb").cleaned).toBe(
+      "Perfect Chaos Orb",
+    );
   });
 
   it("doesn't throw on empty or undefined input", () => {
     const empty = { key: "", level: null, quantity: null, cleaned: "" };
     expect(normalizeComboRowText("")).toEqual(empty);
-    expect(normalizeComboRowText(undefined as unknown as string)).toEqual(empty);
+    expect(normalizeComboRowText(undefined as unknown as string)).toEqual(
+      empty,
+    );
   });
 });
 
@@ -134,7 +143,7 @@ describe("normalizeComboRowText - quantity lookalikes (rune side only)", () => {
     }
   });
 
-  it("does NOT read \"'x\" as 1: the name survives, the count stays unknown", () => {
+  it('does NOT read "\'x" as 1: the name survives, the count stays unknown', () => {
     // Measured: RH 1280 test01 \"'x Regal Orb\" is really the 3x recipe. The
     // brief's plan listed \"'x\" as a 1; the replay (textWrong 1) refuted it.
     const n = normalizeComboRowText("'x Regal Orb");
@@ -149,7 +158,9 @@ describe("normalizeComboRowText - quantity lookalikes (rune side only)", () => {
   });
 
   it("still drops a multi-character wreck without inventing a count", () => {
-    expect(normalizeComboRowText("DIX Warding Rune of Bodyguards").quantity).toBeNull();
+    expect(
+      normalizeComboRowText("DIX Warding Rune of Bodyguards").quantity,
+    ).toBeNull();
   });
 });
 
@@ -174,7 +185,8 @@ describe("resolveRecipe - synthetic table", () => {
     if (r.status === "resolved") expect(r.recipe.runes).toEqual(["p", "q"]);
     const real = resolveRecipe(realTable, "Uncut Skill Gem (Level 19)");
     expect(real.status).toBe("resolved");
-    if (real.status === "resolved") expect(real.recipe.name).toBe("Uncut Skill Gem (Level 19)");
+    if (real.status === "resolved")
+      expect(real.recipe.name).toBe("Uncut Skill Gem (Level 19)");
   });
 
   it("fuzzy matching refuses names whose digits differ", () => {
@@ -183,7 +195,9 @@ describe("resolveRecipe - synthetic table", () => {
     expect(resolveRecipe(table, "Rune 3").status).toBe("no-match");
     expect(resolveRecipe(table, "Rune 1").status).toBe("resolved");
     // A letter typo (no digits involved) still resolves.
-    expect(resolveRecipe(table, "Skill Level 20: Skyfal").status).toBe("resolved");
+    expect(resolveRecipe(table, "Skill Level 20: Skyfal").status).toBe(
+      "resolved",
+    );
   });
 
   it("is ambiguous/level without a hint, and the hint splits it by cell count", () => {
@@ -193,7 +207,10 @@ describe("resolveRecipe - synthetic table", () => {
       expect(r.reason).toBe("level");
       expect(r.candidates).toHaveLength(2);
     }
-    for (const [hint, first] of [[3, "g"], [6, "a"]] as const) {
+    for (const [hint, first] of [
+      [3, "g"],
+      [6, "a"],
+    ] as const) {
       const h = resolveRecipe(table, "Skill: Skyfall", hint);
       expect(h.status).toBe("resolved");
       if (h.status === "resolved") expect(h.recipe.runes[0]).toBe(first);
@@ -232,7 +249,9 @@ describe("resolveRecipe - synthetic table", () => {
   });
 
   it("reports no-match for an unknown name", () => {
-    expect(resolveRecipe(table, "Totally Unknown Reward").status).toBe("no-match");
+    expect(resolveRecipe(table, "Totally Unknown Reward").status).toBe(
+      "no-match",
+    );
   });
 });
 
@@ -242,7 +261,9 @@ describe("resolveRecipe - against the real shipped table", () => {
   // The text the widget would see for a recipe: poe2db names carry no "Nx", the
   // reward row does for items.
   const rowTextFor = (c: Combination) =>
-    c.quantity && !/^\d+x\s/i.test(c.name) ? `${c.quantity}x ${c.name}` : c.name;
+    c.quantity && !/^\d+x\s/i.test(c.name)
+      ? `${c.quantity}x ${c.name}`
+      : c.name;
 
   it("every recipe name resolves to itself, or is ambiguous and says why", () => {
     let alone = 0;
@@ -267,7 +288,8 @@ describe("resolveRecipe - against the real shipped table", () => {
     const failures: string[] = [];
     for (const c of all) {
       const r = resolveRecipe(realTable, rowTextFor(c), c.runes.length);
-      if (r.status !== "resolved" || r.recipe !== c) failures.push(`${rowTextFor(c)} (${c.runes.length})`);
+      if (r.status !== "resolved" || r.recipe !== c)
+        failures.push(`${rowTextFor(c)} (${c.runes.length})`);
     }
     expect(failures).toEqual([]);
   });
@@ -298,13 +320,17 @@ describe("resolveRecipe - against the real shipped table", () => {
       const variants = new Set<string>();
       for (let i = 0; i < base.length; i++) {
         variants.add(base.slice(0, i) + base.slice(i + 1));
-        for (const ch of subs) variants.add(base.slice(0, i) + ch + base.slice(i + 1));
+        for (const ch of subs)
+          variants.add(base.slice(0, i) + ch + base.slice(i + 1));
       }
       for (const v of variants) {
         if (keys.has(normalizeComboRowText(v).key)) continue;
         const r = resolveRecipe(realTable, v);
         const key = normalizeComboRowText(c.name).key;
-        if (r.status === "resolved" && normalizeComboRowText(r.recipe.name).key !== key)
+        if (
+          r.status === "resolved" &&
+          normalizeComboRowText(r.recipe.name).key !== key
+        )
           bad.push(`${v} -> ${r.recipe.name}`);
       }
     }
@@ -316,8 +342,16 @@ describe("resolveRecipe - against the real shipped table", () => {
 describe("runeVerdict", () => {
   const ratings = {
     runes: [
-      { id: "opulent", rating: "great" as const, why: "rarity on every later encounter" },
-      { id: "oath", rating: "trap" as const, why: "extra waves that drop no loot" },
+      {
+        id: "opulent",
+        rating: "great" as const,
+        why: "rarity on every later encounter",
+      },
+      {
+        id: "oath",
+        rating: "trap" as const,
+        why: "extra waves that drop no loot",
+      },
     ],
   };
 
@@ -332,7 +366,10 @@ describe("runeVerdict", () => {
     // The distinction matters: neutral is a claim that the rune is harmless,
     // unrated means nobody has judged it. Defaulting to neutral would quietly
     // imply a recommendation nobody made.
-    expect(runeVerdict(ratings, "bond")).toEqual({ rating: "unrated", why: null });
+    expect(runeVerdict(ratings, "bond")).toEqual({
+      rating: "unrated",
+      why: null,
+    });
   });
 
   it("reports unrated for an unidentified rune or a missing ratings file", () => {
@@ -371,7 +408,9 @@ describe("resolveRecipe - pinned real-table cases", () => {
 
   it("a '1x' row resolves to the single-item recipe, '2x' to the quantity-2 one", () => {
     expect((runesOf("1x Regal Orb", 2) as string[])[0]).toBe("adaptive");
-    expect((runesOf("1x Orb of Transmutation", 2) as string[])[0]).toBe("tempest");
+    expect((runesOf("1x Orb of Transmutation", 2) as string[])[0]).toBe(
+      "tempest",
+    );
     expect((runesOf("2x Regal Orb", 2) as string[])[0]).toBe("cyclonic");
   });
 

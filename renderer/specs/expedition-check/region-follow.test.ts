@@ -62,9 +62,14 @@ describe("regionKey", () => {
   });
 
   it("makes a plain watch fire only on value changes", async () => {
-    const h = reactive<{ config: Cfg }>({ config: { region: { ...R }, anchor: { x: 0, y: 0 } } });
+    const h = reactive<{ config: Cfg }>({
+      config: { region: { ...R }, anchor: { x: 0, y: 0 } },
+    });
     let n = 0;
-    watch(() => regionKey(h.config.region), () => n++);
+    watch(
+      () => regionKey(h.config.region),
+      () => n++,
+    );
     h.config = JSON.parse(JSON.stringify(h.config));
     await nextTick();
     expect(n).toBe(0);

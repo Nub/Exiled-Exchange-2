@@ -1,5 +1,9 @@
 import { describe, it, expect } from "vitest";
-import { migrateRewardNames, rowsWidth, type RewardNames } from "@/web/expedition-check/reward-names";
+import {
+  migrateRewardNames,
+  rowsWidth,
+  type RewardNames,
+} from "@/web/expedition-check/reward-names";
 import type { ExpeditionRowData } from "@/web/expedition-check/rune-display";
 import type { ResolvedRune } from "@/web/expedition-check/rune-value";
 
@@ -8,9 +12,20 @@ const rune = (
   runeId: string,
   rating: ResolvedRune["rating"],
   carriesForward: boolean,
-): ResolvedRune => ({ index, runeId, rating, why: null, carriesForward, tier: "none" });
+): ResolvedRune => ({
+  index,
+  runeId,
+  rating,
+  why: null,
+  carriesForward,
+  tier: "none",
+});
 
-const row = (priceText: string, runes: ResolvedRune[] = [], displayName = "rune of wisdom"): ExpeditionRowData => ({
+const row = (
+  priceText: string,
+  runes: ResolvedRune[] = [],
+  displayName = "rune of wisdom",
+): ExpeditionRowData => ({
   quantity: 1,
   displayName,
   priceText,
@@ -19,7 +34,9 @@ const row = (priceText: string, runes: ResolvedRune[] = [], displayName = "rune 
 
 describe("migrateRewardNames", () => {
   it("a widget saved before the setting existed gets hidden names, whatever uncapNameWidth held", () => {
-    const config: { rewardNames?: RewardNames; uncapNameWidth?: boolean } = { uncapNameWidth: true };
+    const config: { rewardNames?: RewardNames; uncapNameWidth?: boolean } = {
+      uncapNameWidth: true,
+    };
     migrateRewardNames(config);
     expect(config.rewardNames).toBe("hidden");
     expect("uncapNameWidth" in config).toBe(false);
@@ -67,8 +84,8 @@ describe("rowsWidth", () => {
   });
 
   it("hidden with the full rune list: a list wider than the price wins", () => {
-    const runes = ["arcane", "bloodletting", "celestial", "momentum"].map((id, i) =>
-      rune(i, id, "unrated", false),
+    const runes = ["arcane", "bloodletting", "celestial", "momentum"].map(
+      (id, i) => rune(i, id, "unrated", false),
     );
     // (6+2 + 12+2 + 9+2 + 8+2) = 43, * 0.75 = 32.25 -> 33
     expect(rowsWidth([row("2 ex", runes)], "hidden", "all")).toBe("36ch");

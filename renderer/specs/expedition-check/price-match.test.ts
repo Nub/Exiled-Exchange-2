@@ -7,9 +7,21 @@ import {
 } from "@/web/expedition-check/price-match";
 
 const SAMPLE_ENTRIES: FlatPriceEntry[] = [
-  { name: "Gemcutter's Prism", primaryValue: 0.5, detailsId: "gemcutters-prism" },
-  { name: "Glassblower's Bauble", primaryValue: 0.02, detailsId: "glassblowers-bauble" },
-  { name: "Farrul's Rune of Grace", primaryValue: 1, detailsId: "farruls-rune-of-grace" },
+  {
+    name: "Gemcutter's Prism",
+    primaryValue: 0.5,
+    detailsId: "gemcutters-prism",
+  },
+  {
+    name: "Glassblower's Bauble",
+    primaryValue: 0.02,
+    detailsId: "glassblowers-bauble",
+  },
+  {
+    name: "Farrul's Rune of Grace",
+    primaryValue: 1,
+    detailsId: "farruls-rune-of-grace",
+  },
   {
     name: "Farrul's Rune of the Hunt",
     primaryValue: 2,

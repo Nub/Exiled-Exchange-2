@@ -5,7 +5,9 @@
   <div
     role="radiogroup"
     class="grid gap-2"
-    :style="{ gridTemplateColumns: `repeat(${columns ?? options.length}, minmax(0, 1fr))` }"
+    :style="{
+      gridTemplateColumns: `repeat(${columns ?? options.length}, minmax(0, 1fr))`,
+    }"
     @keydown="onKey"
   >
     <button
@@ -15,10 +17,10 @@
       role="radio"
       :aria-checked="option.value === modelValue"
       :tabindex="isTabStop(i) ? 0 : -1"
-      class="rounded p-1.5 flex flex-col gap-1 text-left cursor-pointer min-w-0"
+      class="flex min-w-0 cursor-pointer flex-col gap-1 rounded p-1.5 text-left"
       :class="
         option.value === modelValue
-          ? 'ring-2 ring-sky-400 bg-gray-700'
+          ? 'ring-sky-400 bg-gray-700 ring-2'
           : 'bg-gray-700/40 ring-1 ring-gray-600 hover:bg-gray-700/70'
       "
       @click="emit('update:modelValue', option.value)"
@@ -26,9 +28,11 @@
       <!-- The ring marks the selected card; the label only turns bold. A white
            label plus a bullet read as a second title on top of the card (owner). -->
       <div class="flex flex-wrap items-baseline gap-x-1.5 text-xs">
-        <span class="text-gray-100" :class="{ 'font-bold': option.value === modelValue }">{{
-          option.label
-        }}</span>
+        <span
+          class="text-gray-100"
+          :class="{ 'font-bold': option.value === modelValue }"
+          >{{ option.label }}</span
+        >
         <span v-if="option.sub" class="text-gray-300">{{ option.sub }}</span>
       </div>
       <slot name="preview" :value="option.value" />
@@ -74,7 +78,9 @@ function onKey(e: KeyboardEvent) {
   emit("update:modelValue", props.options[next].value);
   // From the DOM, not a v-for template ref: Vue 3.2 doesn't guarantee that array
   // is in option order, so the wrong card could take focus.
-  const radios = (e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('[role="radio"]');
+  const radios = (e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>(
+    '[role="radio"]',
+  );
   radios[next]?.focus();
 }
 </script>

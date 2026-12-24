@@ -14,20 +14,46 @@ function profile(count: number, gold: Record<number, number>): number[] {
   return out;
 }
 // width 0.5 of the region, height 0.1, square region: pitch/RH = 0.5/(N*0.1)
-const strip = (goldProfile: number[], width = 0.5) => ({ x: 0.1, width, height: 0.1, goldProfile });
+const strip = (goldProfile: number[], width = 0.5) => ({
+  x: 0.1,
+  width,
+  height: 0.1,
+  goldProfile,
+});
 
 describe("slotsForStrip", () => {
   it("N equal slots, two gold peaks -> slots 1 and 5 gilded", () => {
     const r = slotsForStrip(strip(profile(6, { 1: 0.9, 5: 0.85 })), 6, 1)!;
-    expect(r.map((s) => s.gilded)).toEqual([false, true, false, false, false, true]);
+    expect(r.map((s) => s.gilded)).toEqual([
+      false,
+      true,
+      false,
+      false,
+      false,
+      true,
+    ]);
   });
   it("a weak peak in the ambiguous band -> null for that slot", () => {
     const r = slotsForStrip(strip(profile(6, { 1: 0.9, 4: 0.06 })), 6, 1)!;
-    expect(r.map((s) => s.gilded)).toEqual([false, true, false, false, null, false]);
+    expect(r.map((s) => s.gilded)).toEqual([
+      false,
+      true,
+      false,
+      false,
+      null,
+      false,
+    ]);
   });
   it("a plain slot between two gilded ones stays plain", () => {
     const r = slotsForStrip(strip(profile(6, { 1: 0.9, 3: 0.9 })), 6, 1)!;
-    expect(r.map((s) => s.gilded)).toEqual([false, true, false, true, false, false]);
+    expect(r.map((s) => s.gilded)).toEqual([
+      false,
+      true,
+      false,
+      true,
+      false,
+      false,
+    ]);
   });
   it("cage bars a few bins off the equal cut still count", () => {
     // slot 2 of 5 is bins 38-58 (19.2 per slot): bars at 41 and 60, as measured in
@@ -46,7 +72,9 @@ describe("slotsForStrip", () => {
     expect(slotsForStrip(strip(p, 0.5), 6, 1, 0.08)).not.toBeNull();
   });
   it("N=2 with the strip of one cell gives null", () => {
-    expect(slotsForStrip(strip(profile(2, { 0: 0.9 }), 0.1), 2, 1, 0.1)).toBeNull();
+    expect(
+      slotsForStrip(strip(profile(2, { 0: 0.9 }), 0.1), 2, 1, 0.1),
+    ).toBeNull();
   });
   it("pitch out of range -> null", () => {
     // 0.5 / (2 * 0.1) = 2.5x the band height: too wide for 2 slots

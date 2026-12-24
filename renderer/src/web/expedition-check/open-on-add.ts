@@ -16,7 +16,10 @@ import type { WidgetManager } from "../overlay/interfaces";
  * flags. A second copy removes itself (keepOneCopy), so the user asking for the
  * widget again gets the existing one's settings - its region is the one that counts.
  */
-export function settingsToOpenOnAdd(widgets: readonly Widget[], self: Widget): number | null {
+export function settingsToOpenOnAdd(
+  widgets: readonly Widget[],
+  self: Widget,
+): number | null {
   if (self.wmFlags[0] !== "uninitialized") return null;
   if (!isDuplicate(widgets, self)) return self.wmId;
   const older = widgets

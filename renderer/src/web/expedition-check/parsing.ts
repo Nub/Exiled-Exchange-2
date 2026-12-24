@@ -91,8 +91,7 @@ const GEM_TYPE_PATTERN = /\b(skill|spirit|support)\b/;
 const GEM_LEVEL_PATTERN = /\blevel\s+(\d+)\b/;
 
 export type GemResolution =
-  | { isGemRow: false }
-  | { isGemRow: true; key: string | null };
+  { isGemRow: false } | { isGemRow: true; key: string | null };
 
 // Uncut gems are priced per exact type+level (neighbouring levels can differ several-fold),
 // so this deliberately returns key:null - never a fuzzy fallback guess - when the row is

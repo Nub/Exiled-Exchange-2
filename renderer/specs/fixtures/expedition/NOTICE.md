@@ -46,9 +46,9 @@ SOFTWARE.
 
 ## Files
 
-| Upstream path | Ours |
-| --- | --- |
-| RS `tests/parsing-tests.json` (33 of 36 entries) | `parse-corpus.json`, `source: "RS"` |
+| Upstream path                                                                                                     | Ours                                |
+| ----------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
+| RS `tests/parsing-tests.json` (33 of 36 entries)                                                                  | `parse-corpus.json`, `source: "RS"` |
 | PA `src/PoeAncientsPriceHelper.Tests/OcrScannerTests.cs`, lines 48-55 (the first eight `StripLeadingNoise` cases) | `parse-corpus.json`, `source: "PA"` |
 
 ## What we changed

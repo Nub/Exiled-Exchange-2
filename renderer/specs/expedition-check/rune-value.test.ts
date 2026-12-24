@@ -27,11 +27,20 @@ const cell = (carriesForward: boolean, tier: "none" | "blue" = "none") => ({
   carriesForward,
   tier,
 });
-const strip = (cells: ReturnType<typeof cell>[]) => ({ y: 0, height: 0.1, cells });
+const strip = (cells: ReturnType<typeof cell>[]) => ({
+  y: 0,
+  height: 0.1,
+  cells,
+});
 
 describe("resolveRowRunes (name-first)", () => {
   it("a resolved name with no strip shows its runes with carriesForward null", () => {
-    const runes = resolveRowRunes(table, ratings, "Skill Level 20: Skyfall", null);
+    const runes = resolveRowRunes(
+      table,
+      ratings,
+      "Skill Level 20: Skyfall",
+      null,
+    );
     expect(runes.map((r) => r.runeId)).toEqual(["opulent", "oath", "sky"]);
     expect(runes.map((r) => r.rating)).toEqual(["great", "trap", "unrated"]);
     expect(runes.every((r) => r.carriesForward === null)).toBe(true);
@@ -166,12 +175,19 @@ describe("resolveRowRunes (name-first)", () => {
   it("an ambiguous name gives no runes", () => {
     expect(resolveRowRunes(table, ratings, "3x Chaos Orb", null)).toEqual([]);
     expect(
-      resolveRowRunes(table, ratings, "3x Chaos Orb", strip([cell(true), cell(false)])),
+      resolveRowRunes(
+        table,
+        ratings,
+        "3x Chaos Orb",
+        strip([cell(true), cell(false)]),
+      ),
     ).toEqual([]);
   });
 
   it("an unknown name gives no runes", () => {
-    expect(resolveRowRunes(table, ratings, "Totally Unknown Reward", null)).toEqual([]);
+    expect(
+      resolveRowRunes(table, ratings, "Totally Unknown Reward", null),
+    ).toEqual([]);
   });
 
   it("the strip's cell count is the countHint", () => {
@@ -182,15 +198,30 @@ describe("resolveRowRunes (name-first)", () => {
       strip([cell(false), cell(false), cell(true), cell(false)]),
     );
     expect(four.map((r) => r.runeId)).toEqual(["cold", "fire", "sky", "oath"]);
-    expect(four.map((r) => r.carriesForward)).toEqual([false, false, true, false]);
-    const two = resolveRowRunes(table, ratings, "Windrise", strip([cell(true), cell(false)]));
+    expect(four.map((r) => r.carriesForward)).toEqual([
+      false,
+      false,
+      true,
+      false,
+    ]);
+    const two = resolveRowRunes(
+      table,
+      ratings,
+      "Windrise",
+      strip([cell(true), cell(false)]),
+    );
     expect(two.map((r) => r.runeId)).toEqual(["cold", "fire"]);
     // Without a strip the text alone cannot tell the two Windrise recipes apart.
     expect(resolveRowRunes(table, ratings, "Windrise", null)).toEqual([]);
   });
 
   it("a wrong count cannot override a text-certain recipe", () => {
-    const runes = resolveRowRunes(table, ratings, "Skill Level 20: Skyfall", strip([cell(true)]));
+    const runes = resolveRowRunes(
+      table,
+      ratings,
+      "Skill Level 20: Skyfall",
+      strip([cell(true)]),
+    );
     expect(runes.map((r) => r.runeId)).toEqual(["opulent", "oath", "sky"]);
   });
 });
@@ -207,7 +238,13 @@ describe("runesForRewardRow", () => {
       },
     ) as unknown as CombinationTable;
     expect(
-      runesForRewardRow(false, trap, ratings, "Skill Level 20: Skyfall", strip([cell(true)])),
+      runesForRewardRow(
+        false,
+        trap,
+        ratings,
+        "Skill Level 20: Skyfall",
+        strip([cell(true)]),
+      ),
     ).toEqual([]);
   });
 
@@ -217,9 +254,13 @@ describe("runesForRewardRow", () => {
 
   it("with trackRunes on, resolves like resolveRowRunes", () => {
     expect(
-      runesForRewardRow(true, table, ratings, "Skill Level 20: Skyfall", null).map(
-        (r) => r.runeId,
-      ),
+      runesForRewardRow(
+        true,
+        table,
+        ratings,
+        "Skill Level 20: Skyfall",
+        null,
+      ).map((r) => r.runeId),
     ).toEqual(["opulent", "oath", "sky"]);
   });
 });

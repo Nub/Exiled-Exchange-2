@@ -1,9 +1,16 @@
 import { describe, expect, it, vi } from "vitest";
-import { openWidgetSettings, settingsToOpenOnAdd } from "@/web/expedition-check/open-on-add";
+import {
+  openWidgetSettings,
+  settingsToOpenOnAdd,
+} from "@/web/expedition-check/open-on-add";
 import type { Widget } from "@/web/overlay/widgets";
 
 const w = (wmId: number, wmType: string, fresh = false) =>
-  ({ wmId, wmType, wmFlags: fresh ? ["uninitialized"] : [] }) as unknown as Widget;
+  ({
+    wmId,
+    wmType,
+    wmFlags: fresh ? ["uninitialized"] : [],
+  }) as unknown as Widget;
 
 describe("settingsToOpenOnAdd", () => {
   it("a freshly added only copy opens its own settings", () => {
@@ -34,7 +41,9 @@ describe("openWidgetSettings", () => {
     const calls: string[] = [];
     const wm = {
       widgets: { value: [w(2, "settings"), w(7, "expedition-check")] },
-      setFlag: vi.fn((id: number, flag: string, on: boolean) => calls.push(`flag ${id} ${flag} ${on}`)),
+      setFlag: vi.fn((id: number, flag: string, on: boolean) =>
+        calls.push(`flag ${id} ${flag} ${on}`),
+      ),
       show: vi.fn((id: number) => calls.push(`show ${id}`)),
     };
     openWidgetSettings(wm as never, 7);
@@ -43,7 +52,11 @@ describe("openWidgetSettings", () => {
 
   it("leaves an already open settings window alone", () => {
     const settings = { ...w(2, "settings"), wmWants: "show" };
-    const wm = { widgets: { value: [settings] }, setFlag: vi.fn(), show: vi.fn() };
+    const wm = {
+      widgets: { value: [settings] },
+      setFlag: vi.fn(),
+      show: vi.fn(),
+    };
     openWidgetSettings(wm as never, 7);
     expect(wm.setFlag).not.toHaveBeenCalled();
     expect(wm.show).not.toHaveBeenCalled();

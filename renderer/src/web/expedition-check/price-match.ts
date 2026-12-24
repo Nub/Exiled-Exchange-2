@@ -76,7 +76,11 @@ export function resolvePrice(
       prefixKey = key;
     }
     if (matches === 1 && prefixKey !== null) {
-      return { entry: index.byName.get(prefixKey)!, matchedKey: prefixKey, exact: true };
+      return {
+        entry: index.byName.get(prefixKey)!,
+        matchedKey: prefixKey,
+        exact: true,
+      };
     }
   }
 

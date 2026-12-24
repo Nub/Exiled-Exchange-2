@@ -122,7 +122,11 @@ describe("both paths agree on the same split", () => {
     ["0RB OF ALCHEMY", 1, "orb of alchemy"],
     ["1 Exalted Orb", 1, "exalted orb"],
     ["I Chaos Orb", 1, "chaos orb"],
-    ["e l8 n 1x the greatwolf s rune of willpower", 1, "the greatwolf s rune of willpower"],
+    [
+      "e l8 n 1x the greatwolf s rune of willpower",
+      1,
+      "the greatwolf s rune of willpower",
+    ],
     ["3 x Divine Orb", 3, "divine orb"],
   ];
   for (const [raw, qty, name] of cases) {

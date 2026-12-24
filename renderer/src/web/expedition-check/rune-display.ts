@@ -72,7 +72,10 @@ export function runeTitle(rune: ResolvedRune): string {
 }
 
 /** Which runes the second line lists, for the modes that have one. */
-export function runesToShow(runes: ResolvedRune[], mode: RuneDisplayMode): ResolvedRune[] {
+export function runesToShow(
+  runes: ResolvedRune[],
+  mode: RuneDisplayMode,
+): ResolvedRune[] {
   if (mode !== "caged") return runes;
   // Falls back to the full list when nothing was found gilded, rather than
   // showing an empty row: some reward screens genuinely have no gilded cell,
@@ -96,9 +99,15 @@ export function rowHighlights(runes: ResolvedRune[]): ResolvedRune[] {
   if (notable.length === 0) return [];
   const gilded = notable.filter((r) => r.carriesForward);
   if (gilded.length > 0) {
-    return [...gilded].sort((a, b) => (moreUrgent(a.rating, b.rating) ? -1 : 1));
+    return [...gilded].sort((a, b) =>
+      moreUrgent(a.rating, b.rating) ? -1 : 1,
+    );
   }
-  return [notable.reduce((worst, r) => (moreUrgent(r.rating, worst.rating) ? r : worst))];
+  return [
+    notable.reduce((worst, r) =>
+      moreUrgent(r.rating, worst.rating) ? r : worst,
+    ),
+  ];
 }
 
 /**
@@ -112,8 +121,10 @@ export function markerClass(rune: ResolvedRune): string {
     // it reads as a footnote beside a gilded marker.
     return `${RATING_CLASS[rune.rating]} opacity-60 text-xs`;
   }
-  if (rune.rating === "trap") return "text-red-200 bg-red-800 px-1 rounded font-bold";
-  if (rune.rating === "great") return "text-green-200 bg-green-800 px-1 rounded font-bold";
+  if (rune.rating === "trap")
+    return "text-red-200 bg-red-800 px-1 rounded font-bold";
+  if (rune.rating === "great")
+    return "text-green-200 bg-green-800 px-1 rounded font-bold";
   return `${RATING_CLASS[rune.rating]} font-semibold`;
 }
 

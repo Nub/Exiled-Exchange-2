@@ -131,7 +131,9 @@ describe("looksLikeGemReward", () => {
   // all, so it is not expected (or required) to match these.
   it("leaves quantity-prefixed rows to explicitQuantity", () => {
     expect(parseLine("3x Divine Orb")?.explicitQuantity).toBe(true);
-    expect(parseLine("1x Warding Rune of Hollowing")?.explicitQuantity).toBe(true);
+    expect(parseLine("1x Warding Rune of Hollowing")?.explicitQuantity).toBe(
+      true,
+    );
     expect(parseLine("10x Chaos Orb")?.explicitQuantity).toBe(true);
     // ...and stray text has neither marker, which is what makes it rejectable.
     expect(parseLine("Overgrown Clam")?.explicitQuantity).toBe(false);

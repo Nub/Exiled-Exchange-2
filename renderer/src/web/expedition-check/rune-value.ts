@@ -18,7 +18,8 @@ import {
  * means nobody has judged it and the UI should say so. Most runes are unrated
  * on purpose - see the ratings file's own notes.
  */
-export type RuneRating = "great" | "good" | "neutral" | "poor" | "trap" | "unrated";
+export type RuneRating =
+  "great" | "good" | "neutral" | "poor" | "trap" | "unrated";
 
 export interface RuneRatingEntry {
   id: string;
@@ -71,7 +72,11 @@ export function moreUrgent(a: RuneRating, b: RuneRating): boolean {
 let combinationsPromise: Promise<CombinationTable> | null = null;
 let ratingsPromise: Promise<RuneRatingsFile> | null = null;
 
-async function fetchJson<T>(path: string, fallback: T, label: string): Promise<T> {
+async function fetchJson<T>(
+  path: string,
+  fallback: T,
+  label: string,
+): Promise<T> {
   try {
     const resp = await fetch(`${import.meta.env.BASE_URL}${path}`);
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
@@ -81,7 +86,10 @@ async function fetchJson<T>(path: string, fallback: T, label: string): Promise<T
     // as unknown/unrated, which is a usable (if useless) state. Throwing here
     // would take the whole widget down, including the reward pricing that has
     // nothing to do with runes.
-    console.error(`Failed to load ${label} - runes will show as unresolved.`, e);
+    console.error(
+      `Failed to load ${label} - runes will show as unresolved.`,
+      e,
+    );
     return fallback;
   }
 }
@@ -124,7 +132,11 @@ export interface ResolvedRune {
 
 /** What resolveRowRunes needs of a detected strip: its cells' gilding and frame, and the gold profile. */
 export interface RowStrip {
-  cells: Array<{ carriesForward: boolean; tier: ResolvedRune["tier"]; x?: number }>;
+  cells: Array<{
+    carriesForward: boolean;
+    tier: ResolvedRune["tier"];
+    x?: number;
+  }>;
   /** band height, fraction of the region's height */
   height?: number;
   /** gold column profile over the strip; see rune-slots.ts */
@@ -135,7 +147,10 @@ export interface RowStrip {
 function detectedCellPitch(cells: RowStrip["cells"]): number | undefined {
   const xs = cells.map((c) => c.x).filter((x): x is number => x !== undefined);
   if (xs.length < 2) return undefined;
-  const gaps = xs.slice(1).map((x, i) => x - xs[i]).sort((a, b) => a - b);
+  const gaps = xs
+    .slice(1)
+    .map((x, i) => x - xs[i])
+    .sort((a, b) => a - b);
   return gaps[Math.floor(gaps.length / 2)];
 }
 
@@ -164,7 +179,11 @@ export function resolveRowRunes(
   regionAspect?: number,
 ): ResolvedRune[] {
   const cells = strip?.cells ?? [];
-  const found = resolveRecipe(table, rewardText, cells.length > 0 ? cells.length : undefined);
+  const found = resolveRecipe(
+    table,
+    rewardText,
+    cells.length > 0 ? cells.length : undefined,
+  );
   if (found.status !== "resolved") return [];
   const slots = found.recipe.runes;
   const aligned = cells.length === slots.length;
@@ -174,9 +193,16 @@ export function resolveRowRunes(
   // otherwise be cut into shifted slots).
   const cellPitch = aligned ? undefined : detectedCellPitch(cells);
   const profileSlots =
-    strip?.strip && strip.height !== undefined && regionAspect !== undefined &&
+    strip?.strip &&
+    strip.height !== undefined &&
+    regionAspect !== undefined &&
     (aligned || cellPitch !== undefined)
-      ? slotsForStrip({ ...strip.strip, height: strip.height }, slots.length, regionAspect, cellPitch)
+      ? slotsForStrip(
+          { ...strip.strip, height: strip.height },
+          slots.length,
+          regionAspect,
+          cellPitch,
+        )
       : null;
   // Counts agree: gilded when the cells OR the gold profile say so, else the
   // cells' answer. Replay gildRight (own / RS / TOTAL of 90 / 75 / 165): cells

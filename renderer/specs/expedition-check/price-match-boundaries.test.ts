@@ -23,7 +23,10 @@ const KEY25 = "abcdefghijklmnopqrstuvwxy";
 
 /** Replaces the characters at `positions` with 'Z' (same length, so distance == count). */
 function substitute(text: string, positions: number[]): string {
-  return [...text].map((c, i) => (positions.includes(i) ? "Z" : c)).join("").toLowerCase();
+  return [...text]
+    .map((c, i) => (positions.includes(i) ? "Z" : c))
+    .join("")
+    .toLowerCase();
 }
 
 describe("buildPriceIndex", () => {
@@ -32,7 +35,7 @@ describe("buildPriceIndex", () => {
     expect([...index.byName.keys()]).toEqual(["uncut skill gem level 12"]);
   });
 
-  it("turns punctuation into a space in the key (Gemcutter's -> \"gemcutter s\")", () => {
+  it('turns punctuation into a space in the key (Gemcutter\'s -> "gemcutter s")', () => {
     const index = buildPriceIndex([entry("Gemcutter's Prism")]);
     expect(index.byName.has("gemcutter s prism")).toBe(true);
   });
@@ -61,7 +64,9 @@ describe("resolvePrice fuzzy thresholds", () => {
   });
 
   it("rejects a match clearly below 0.84 (5 edits in 25 = 0.80)", () => {
-    expect(resolvePrice(substitute(KEY25, [1, 6, 11, 16, 21]), index)).toBeNull();
+    expect(
+      resolvePrice(substitute(KEY25, [1, 6, 11, 16, 21]), index),
+    ).toBeNull();
   });
 
   it("accepts 3 edits in 25 (0.88) but does not call it exact", () => {
@@ -138,9 +143,14 @@ describe("resolvePrice prefix stage", () => {
   });
 
   it("an ambiguous prefix is null regardless of insertion order (R31)", () => {
-    const entries = [entry("Farrul's Rune of Grace"), entry("Farrul's Rune of the Hunt")];
+    const entries = [
+      entry("Farrul's Rune of Grace"),
+      entry("Farrul's Rune of the Hunt"),
+    ];
     expect(resolvePrice("farrul s rune", buildPriceIndex(entries))).toBeNull();
-    expect(resolvePrice("farrul s rune", buildPriceIndex([...entries].reverse()))).toBeNull();
+    expect(
+      resolvePrice("farrul s rune", buildPriceIndex([...entries].reverse())),
+    ).toBeNull();
   });
 
   it("still matches a prefix that only one key has, even if other keys share a shorter one (R31)", () => {
@@ -158,25 +168,42 @@ describe("resolvePrice prefix stage", () => {
   it("a fuzzy tie between two different keys gives no answer, in either order", () => {
     const grace = entry("Farrul's Rune of Grace");
     const grave = entry("Farrul's Rune of Grave");
-    expect(resolvePrice("farrul s rune of gra", buildPriceIndex([grace, grave]))).toBeNull();
-    expect(resolvePrice("farrul s rune of gra", buildPriceIndex([grave, grace]))).toBeNull();
+    expect(
+      resolvePrice("farrul s rune of gra", buildPriceIndex([grace, grave])),
+    ).toBeNull();
+    expect(
+      resolvePrice("farrul s rune of gra", buildPriceIndex([grave, grace])),
+    ).toBeNull();
   });
 
   it("a strictly better fuzzy match still beats a worse one", () => {
-    const idx = buildPriceIndex([entry("Farrul's Rune of Grace"), entry("Farrul's Rune of Grave")]);
-    expect(resolvePrice("farrul s rune of grac", idx)?.matchedKey).toBe("farrul s rune of grace");
+    const idx = buildPriceIndex([
+      entry("Farrul's Rune of Grace"),
+      entry("Farrul's Rune of Grave"),
+    ]);
+    expect(resolvePrice("farrul s rune of grac", idx)?.matchedKey).toBe(
+      "farrul s rune of grace",
+    );
   });
 
   it("an ambiguous prefix falls through to fuzzy, which may still find the key (R31)", () => {
     // 2 keys share "abcdefghijklm"; the lookup is also 1 edit from the shorter key.
-    const idx = buildPriceIndex([entry("abcdefghijklmn"), entry("abcdefghijklmnopqrstuvwx")]);
+    const idx = buildPriceIndex([
+      entry("abcdefghijklmn"),
+      entry("abcdefghijklmnopqrstuvwx"),
+    ]);
     const r = resolvePrice("abcdefghijklm", idx);
     expect(r?.matchedKey).toBe("abcdefghijklmn");
   });
 
   it("returns the top-level exact hit even when a longer key shares it as a prefix", () => {
-    const idx = buildPriceIndex([entry("Regal Orb Fragment Stack"), entry("Regal Orb Fragment")]);
-    expect(resolvePrice("regal orb fragment", idx)?.matchedKey).toBe("regal orb fragment");
+    const idx = buildPriceIndex([
+      entry("Regal Orb Fragment Stack"),
+      entry("Regal Orb Fragment"),
+    ]);
+    expect(resolvePrice("regal orb fragment", idx)?.matchedKey).toBe(
+      "regal orb fragment",
+    );
   });
 });
 
@@ -187,10 +214,12 @@ describe("resolvePrice digit fold", () => {
     const r = resolvePrice("rega1 orb", idx);
     expect(r?.matchedKey).toBe("regal orb");
     expect(r?.exact).toBe(true);
-    expect(resolvePrice("1oodlust rune".replace("1", "8"), idx)?.matchedKey).toBe(
+    expect(
+      resolvePrice("1oodlust rune".replace("1", "8"), idx)?.matchedKey,
+    ).toBe("bloodlust rune");
+    expect(resolvePrice("bl00dlust rune", idx)?.matchedKey).toBe(
       "bloodlust rune",
     );
-    expect(resolvePrice("bl00dlust rune", idx)?.matchedKey).toBe("bloodlust rune");
   });
 
   it("an exact key containing a digit wins before any folding", () => {
@@ -214,6 +243,8 @@ describe("resolvePrice digit fold", () => {
 
   it("runs the prefix stage on the folded form once it reaches 10 characters", () => {
     // "bl00dlust ru" folds to "bloodlust ru" (12 chars), a prefix of "bloodlust rune".
-    expect(resolvePrice("bl00dlust ru", idx)?.matchedKey).toBe("bloodlust rune");
+    expect(resolvePrice("bl00dlust ru", idx)?.matchedKey).toBe(
+      "bloodlust rune",
+    );
   });
 });

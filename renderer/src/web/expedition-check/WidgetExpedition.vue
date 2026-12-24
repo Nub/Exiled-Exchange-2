@@ -1,7 +1,10 @@
 <template>
   <Widget :config="config" move-handles="corners" :inline-edit="false">
     <div :style="{ width: containerWidth }">
-      <div v-if="!config.region" class="widget-default-style p-3 text-gray-100 text-lg text-gray-500">
+      <div
+        v-if="!config.region"
+        class="widget-default-style p-3 text-lg text-gray-100 text-gray-500"
+      >
         {{ t(":no_region") }}
       </div>
       <!-- WHILE PLAYING, renders nothing at all unless the Combinations panel
@@ -21,7 +24,7 @@
            (W8, e.g. a missing OCR language pack). It clears on the next good scan. -->
       <div
         v-else-if="ocrStatus?.error"
-        class="widget-default-style p-3 text-gray-100 text-sm"
+        class="widget-default-style p-3 text-sm text-gray-100"
         style="max-width: 28rem; white-space: normal; overflow-wrap: anywhere"
       >
         {{ t(":ocr_failed", [ocrStatus.error]) }}
@@ -38,14 +41,18 @@
           v-if="rows.length === 0 && !panelOpen && !showScanAck"
           class="widget-default-style p-3 text-gray-500"
         >
-          <div class="text-gray-100 text-lg">{{ t(":name") }}</div>
+          <div class="text-lg text-gray-100">{{ t(":name") }}</div>
           <div class="text-sm">
-            {{ config.continuousScan ? t(":idle_watching") : t(":idle_hotkey", [config.hotkey ?? "-"]) }}
+            {{
+              config.continuousScan
+                ? t(":idle_watching")
+                : t(":idle_hotkey", [config.hotkey ?? "-"])
+            }}
           </div>
         </div>
         <div
           v-else-if="rows.length === 0"
-          class="widget-default-style p-3 text-gray-100 text-lg text-gray-500"
+          class="widget-default-style p-3 text-lg text-gray-100 text-gray-500"
         >
           {{
             t(
@@ -62,7 +69,7 @@
           <div
             v-for="(row, i) in rows"
             :key="i"
-            class="widget-default-style absolute left-0 w-full px-3 py-1.5 whitespace-nowrap"
+            class="widget-default-style absolute left-0 w-full whitespace-nowrap px-3 py-1.5"
             :style="rowStyle(row)"
           >
             <ExpeditionRow
@@ -115,14 +122,15 @@ import type { ExpeditionWidget } from "../overlay/widgets";
 import Widget from "../overlay/Widget.vue";
 import { keepOneCopy } from "../overlay/keep-one-copy";
 import { openWidgetSettings, settingsToOpenOnAdd } from "./open-on-add";
-import { looksLikeGemReward, normalize, parseLine, resolveGemKey } from "./parsing";
+import {
+  looksLikeGemReward,
+  normalize,
+  parseLine,
+  resolveGemKey,
+} from "./parsing";
 import { buildPriceIndex, resolvePrice } from "./price-match";
 import { DEFAULT_REGION } from "./region";
-import {
-  emptyReason,
-  nextOcrStatus,
-  ocrStatus,
-} from "./scan-status";
+import { emptyReason, nextOcrStatus, ocrStatus } from "./scan-status";
 import {
   loadCombinationTable,
   loadRuneRatings,
@@ -197,7 +205,8 @@ if (settingsOnAdd !== null) {
   nextTick(() => openWidgetSettings(wm, settingsOnAdd));
 }
 
-const freshlyCreated = isOnlyCopy && props.config.wmFlags[0] === "uninitialized";
+const freshlyCreated =
+  isOnlyCopy && props.config.wmFlags[0] === "uninitialized";
 if (freshlyCreated) {
   props.config.mode = "hotkey";
   props.config.hotkey = "Shift + M";
@@ -333,7 +342,9 @@ watch(
 // game panel - Y is a fraction of the *region's* height, and vh keeps that
 // consistent with how Widget.vue's own anchor positioning already works (it's
 // computed from window.innerWidth/innerHeight, not a CSS-relative ancestor).
-const regionHeightVh = computed(() => `${(props.config.region?.height ?? 0) * 100}vh`);
+const regionHeightVh = computed(
+  () => `${(props.config.region?.height ?? 0) * 100}vh`,
+);
 
 // Fits the longest currently-visible row, using a `ch`-based per-character
 // estimate; "short" names use a fixed compact width and truncate within it
@@ -446,7 +457,8 @@ function panelSignal(source: RawRow[]): "strong" | "weak" | "none" {
     if (normalize(row.text).includes(PANEL_TITLE)) return "strong";
     const parsed = parseLine(row.text);
     if (!parsed) continue;
-    if (parsed.explicitQuantity || looksLikeGemReward(row.text)) return "strong";
+    if (parsed.explicitQuantity || looksLikeGemReward(row.text))
+      return "strong";
     weak = true;
   }
   return weak ? "weak" : "none";
@@ -457,7 +469,10 @@ function pollIntervalMs(): number {
   if (typeof configured !== "number" || !Number.isFinite(configured)) {
     return DEFAULT_POLL_INTERVAL_MS;
   }
-  return Math.min(Math.max(configured, MIN_POLL_INTERVAL_MS), MAX_POLL_INTERVAL_MS);
+  return Math.min(
+    Math.max(configured, MIN_POLL_INTERVAL_MS),
+    MAX_POLL_INTERVAL_MS,
+  );
 }
 
 /** The rate the timer should run at right now - see ACTIVE_POLL_INTERVAL_MS. */
@@ -688,7 +703,6 @@ function buildRows(sourceRows: RawRow[]): DisplayRow[] {
       totalValue,
       valueTier: null, // filled in below, once every row's totalValue is known
       runes,
-
     });
   }
 
@@ -727,7 +741,8 @@ function assignValueTiers(rows: DisplayRow[]): void {
   const min = Math.min(...values);
   for (const row of rows) {
     if (row.totalValue === null) continue;
-    row.valueTier = row.totalValue === max ? "high" : row.totalValue === min ? "low" : "mid";
+    row.valueTier =
+      row.totalValue === max ? "high" : row.totalValue === min ? "low" : "mid";
   }
 }
 
@@ -744,10 +759,10 @@ const VALUE_TIER_CLASS: Record<"high" | "mid" | "low", string> = {
 
 function priceColorClass(row: DisplayRow): string {
   if (row.priceText === "?") return "text-gray-500";
-  if (props.config.colorCodeValues && row.valueTier) return VALUE_TIER_CLASS[row.valueTier];
+  if (props.config.colorCodeValues && row.valueTier)
+    return VALUE_TIER_CLASS[row.valueTier];
   return "text-gray-100";
 }
-
 
 Host.onEvent("MAIN->CLIENT::ocr-text", (e) => {
   if (!isOnlyCopy || e.target !== "expedition-price") return;
@@ -756,7 +771,8 @@ Host.onEvent("MAIN->CLIENT::ocr-text", (e) => {
   queuePricesFetch();
   // e.rows is only optional in the shared IPC type for the "heist-gems" target's
   // sake (it never sends one) - main always sends it for "expedition-price".
-  const newRows = e.rows ?? e.paragraphs.map((text) => ({ text, y: 0, height: 0 }));
+  const newRows =
+    e.rows ?? e.paragraphs.map((text) => ({ text, y: 0, height: 0 }));
 
   // Whose reply is this - our poll's, or a hotkey press's? Main sends no
   // request id to match on, so an outstanding poll is the only available

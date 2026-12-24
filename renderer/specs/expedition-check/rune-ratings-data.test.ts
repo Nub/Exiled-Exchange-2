@@ -7,8 +7,12 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 const dir = resolve(__dirname, "../../public/data/expedition");
-const ratings = JSON.parse(readFileSync(resolve(dir, "rune-ratings.json"), "utf8"));
-const table = JSON.parse(readFileSync(resolve(dir, "rune-combinations.json"), "utf8"));
+const ratings = JSON.parse(
+  readFileSync(resolve(dir, "rune-ratings.json"), "utf8"),
+);
+const table = JSON.parse(
+  readFileSync(resolve(dir, "rune-combinations.json"), "utf8"),
+);
 
 // Same set as RuneRating in rune-value.ts, minus "unrated", which is the absence
 // of an entry and must never be written into the file.
@@ -40,7 +44,9 @@ describe("shipped rune-ratings.json", () => {
   });
 
   test("the legend lists exactly the valid ratings", () => {
-    expect(Object.keys(ratings.ratings).sort()).toEqual([...VALID_RATINGS].sort());
+    expect(Object.keys(ratings.ratings).sort()).toEqual(
+      [...VALID_RATINGS].sort(),
+    );
   });
 
   test("the recipe table's rune set is non-trivial, so the checks above can fail", () => {

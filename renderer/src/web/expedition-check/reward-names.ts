@@ -6,7 +6,13 @@
 // troubleshooting. "short" and "full" are exactly what the old uncapNameWidth
 // checkbox did off and on, folded into this one setting.
 
-import { RATING_MARK, markerText, rowHighlights, runeLabel, runesToShow } from "./rune-display";
+import {
+  RATING_MARK,
+  markerText,
+  rowHighlights,
+  runeLabel,
+  runesToShow,
+} from "./rune-display";
 import type { ExpeditionRowData, RuneDisplayMode } from "./rune-display";
 
 export type RewardNames = "hidden" | "short" | "full";
@@ -55,10 +61,15 @@ export function rowsWidth(
       const markerLen =
         mode === null
           ? 0
-          : rowHighlights(r.runes).reduce((n, rune) => n + markerText(rune).length + 1, 0);
+          : rowHighlights(r.runes).reduce(
+              (n, rune) => n + markerText(rune).length + 1,
+              0,
+            );
       const line = hidden
         ? r.priceText.length + markerLen
-        : `${r.quantity}x ${r.displayName}`.length + r.priceText.length + markerLen;
+        : `${r.quantity}x ${r.displayName}`.length +
+          r.priceText.length +
+          markerLen;
       // Without the name, the second rune line is often the widest thing in the
       // row. With a name it was never counted, and still isn't: that layout is
       // left exactly as it was.
@@ -66,7 +77,11 @@ export function rowsWidth(
         hidden && mode !== null && mode !== "summary"
           ? Math.ceil(
               runesToShow(r.runes, mode).reduce(
-                (n, rune) => n + runeLabel(rune).length + RATING_MARK[rune.rating].length + 2,
+                (n, rune) =>
+                  n +
+                  runeLabel(rune).length +
+                  RATING_MARK[rune.rating].length +
+                  2,
                 0,
               ) * LIST_CH_SCALE,
             )

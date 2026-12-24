@@ -5,8 +5,13 @@
        normal play. Price-first also means every price starts at the same
        left-aligned X by construction, so no width computation is needed just to
        keep them lined up. -->
-  <div class="flex items-baseline gap-x-2" :class="{ 'flex-wrap': names === 'full' }">
-    <span class="shrink-0 text-lg font-semibold" :class="priceClass">{{ row.priceText }}</span>
+  <div
+    class="flex items-baseline gap-x-2"
+    :class="{ 'flex-wrap': names === 'full' }"
+  >
+    <span class="shrink-0 text-lg font-semibold" :class="priceClass">{{
+      row.priceText
+    }}</span>
     <!-- Off by default (reward-names.ts): only needed to spot a misread. "short"
          and "full" share this markup; the widget's width is what differs. -->
     <span

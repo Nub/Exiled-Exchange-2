@@ -142,11 +142,17 @@ function isFuzzyNameMatch(a: string, b: string): boolean {
 }
 
 // Normalised name of each recipe, computed once per table: resolveRecipe runs per row.
-const recipeKeyCache = new WeakMap<CombinationTable, { c: Combination; key: string }[]>();
+const recipeKeyCache = new WeakMap<
+  CombinationTable,
+  { c: Combination; key: string }[]
+>();
 function keyedRecipes(table: CombinationTable) {
   let k = recipeKeyCache.get(table);
   if (!k) {
-    k = table.combinations.map((c) => ({ c, key: normalizeComboRowText(c.name).key }));
+    k = table.combinations.map((c) => ({
+      c,
+      key: normalizeComboRowText(c.name).key,
+    }));
     recipeKeyCache.set(table, k);
   }
   return k;
@@ -203,6 +209,12 @@ export function resolveRecipe(
     if (byCount.length > 0) pool = byCount;
   }
 
-  if (pool.length === 1) return { status: "resolved", recipe: pool[0], cleaned };
-  return { status: "ambiguous", reason: ambiguityReason(pool), candidates: pool, cleaned };
+  if (pool.length === 1)
+    return { status: "resolved", recipe: pool[0], cleaned };
+  return {
+    status: "ambiguous",
+    reason: ambiguityReason(pool),
+    candidates: pool,
+    cleaned,
+  };
 }

@@ -1,32 +1,36 @@
 <template>
-  <div class="flex flex-col gap-5 p-2 max-w-xl text-sm">
+  <div class="flex max-w-xl flex-col gap-5 p-2 text-sm">
     <SettingsSection :title="t(':section_setup')">
       <HotkeysGeneric :hotkeys="hotkeys" />
 
       <div class="flex items-center gap-2">
         <button
           type="button"
-          class="rounded bg-green-700 hover:bg-green-600 text-white px-3 py-0.5"
+          class="rounded bg-green-700 px-3 py-0.5 text-white hover:bg-green-600"
           @click="resetRegion"
         >
           {{ t(":reset_region") }}
         </button>
-        <span class="text-gray-300 text-xs">{{ t(":region_hint") }}</span>
+        <span class="text-xs text-gray-300">{{ t(":region_hint") }}</span>
       </div>
 
       <!-- Green when it works, red when it failed, light grey before the first
            scan: the colour answers "is this set up right?" without reading. -->
-      <div
-        class="text-xs"
-        :class="statusClass"
-        style="overflow-wrap: anywhere"
-      >
-        ● {{ t(":" + statusLine.key, statusLine.arg === undefined ? [] : [statusLine.arg]) }}
+      <div class="text-xs" :class="statusClass" style="overflow-wrap: anywhere">
+        ●
+        {{
+          t(
+            ":" + statusLine.key,
+            statusLine.arg === undefined ? [] : [statusLine.arg],
+          )
+        }}
       </div>
 
       <details class="text-xs text-gray-300">
-        <summary class="cursor-pointer text-gray-300">{{ t(":region_details") }}</summary>
-        <div class="grid grid-cols-4 gap-2 mt-2">
+        <summary class="cursor-pointer text-gray-300">
+          {{ t(":region_details") }}
+        </summary>
+        <div class="mt-2 grid grid-cols-4 gap-2">
           <label class="flex flex-col text-xs text-gray-300">
             x
             <input
@@ -35,7 +39,7 @@
               min="0"
               max="1"
               v-model.number="regionX"
-              class="bg-gray-900 rounded px-1"
+              class="rounded bg-gray-900 px-1"
             />
           </label>
           <label class="flex flex-col text-xs text-gray-300">
@@ -46,7 +50,7 @@
               min="0"
               max="1"
               v-model.number="regionY"
-              class="bg-gray-900 rounded px-1"
+              class="rounded bg-gray-900 px-1"
             />
           </label>
           <label class="flex flex-col text-xs text-gray-300">
@@ -57,7 +61,7 @@
               min="0"
               max="1"
               v-model.number="regionWidth"
-              class="bg-gray-900 rounded px-1"
+              class="rounded bg-gray-900 px-1"
             />
           </label>
           <label class="flex flex-col text-xs text-gray-300">
@@ -68,7 +72,7 @@
               min="0"
               max="1"
               v-model.number="regionHeight"
-              class="bg-gray-900 rounded px-1"
+              class="rounded bg-gray-900 px-1"
             />
           </label>
         </div>
@@ -90,8 +94,12 @@
             <div
               v-for="(sample, i) in PREVIEW_ROWS.slice(0, 2)"
               :key="i"
-              class="widget-default-style px-2 py-1 overflow-hidden"
-              :class="asNames(value) === 'full' ? 'whitespace-normal' : 'whitespace-nowrap'"
+              class="widget-default-style overflow-hidden px-2 py-1"
+              :class="
+                asNames(value) === 'full'
+                  ? 'whitespace-normal'
+                  : 'whitespace-nowrap'
+              "
             >
               <ExpeditionRow
                 :row="noRunes(sample.row)"
@@ -111,7 +119,7 @@
             <div
               v-for="(sample, i) in PREVIEW_ROWS"
               :key="i"
-              class="widget-default-style px-2 py-1 whitespace-nowrap overflow-hidden"
+              class="widget-default-style overflow-hidden whitespace-nowrap px-2 py-1"
             >
               <ExpeditionRow
                 :row="noRunes(sample.row)"
@@ -132,11 +140,13 @@
       <UiCheckbox v-model="continuousScan">
         {{ t(":continuous_scan") }}
         <span
-          class="ml-1 text-amber-400 text-xs border border-amber-500 rounded px-1 align-middle"
+          class="text-amber-400 border-amber-500 ml-1 rounded border px-1 align-middle text-xs"
           >{{ t(":experimental") }}</span
         >
       </UiCheckbox>
-      <div class="text-gray-300 text-xs pl-5">{{ t(":continuous_scan_notice") }}</div>
+      <div class="pl-5 text-xs text-gray-300">
+        {{ t(":continuous_scan_notice") }}
+      </div>
 
       <label class="flex items-center gap-2">
         <span>{{ t(":poll_interval") }}</span>
@@ -146,7 +156,7 @@
           min="1"
           max="30"
           v-model.number="pollIntervalSeconds"
-          class="bg-gray-900 rounded px-1 w-20"
+          class="w-20 rounded bg-gray-900 px-1"
         />
         <span>{{ t(":seconds") }}</span>
       </label>
@@ -155,18 +165,27 @@
     <!-- The rune layer is its own section, not another checkbox above: it is a
          separate feature that happens to share this capture, and the settings
          should say so. Off leaves the price checking exactly as it was. -->
-    <SettingsSection :title="t(':section_runes')" :experimental="t(':experimental')">
+    <SettingsSection
+      :title="t(':section_runes')"
+      :experimental="t(':experimental')"
+    >
       <UiCheckbox v-model="trackRunes">{{ t(":track_runes") }}</UiCheckbox>
-      <div class="text-gray-300 text-xs pl-5">{{ t(":track_runes_notice") }}</div>
+      <div class="pl-5 text-xs text-gray-300">
+        {{ t(":track_runes_notice") }}
+      </div>
 
       <template v-if="trackRunes">
-        <div class="font-medium mt-1">{{ t(":rune_display") }}</div>
-        <PreviewPicker v-model="runeDisplay" :options="runeOptions" :columns="1">
+        <div class="mt-1 font-medium">{{ t(":rune_display") }}</div>
+        <PreviewPicker
+          v-model="runeDisplay"
+          :options="runeOptions"
+          :columns="1"
+        >
           <template #preview="{ value }">
             <div
               v-for="(sample, i) in PREVIEW_ROWS.slice(0, 2)"
               :key="i"
-              class="widget-default-style px-2 py-1 whitespace-nowrap overflow-hidden"
+              class="widget-default-style overflow-hidden whitespace-nowrap px-2 py-1"
             >
               <ExpeditionRow
                 :row="sample.row"
@@ -178,9 +197,11 @@
           </template>
         </PreviewPicker>
 
-        <div class="text-xs text-gray-300 flex flex-wrap gap-x-4 gap-y-1">
+        <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-300">
           <span v-for="item in legend" :key="item.label">
-            <span :class="item.rune ? markerClass(item.rune) : ''">{{ item.rune ? markerText(item.rune) : "" }}</span>
+            <span :class="item.rune ? markerClass(item.rune) : ''">{{
+              item.rune ? markerText(item.rune) : ""
+            }}</span>
             {{ item.label }}
           </span>
         </div>
@@ -189,12 +210,12 @@
 
     <!-- Collapsed: these are for diagnosing a misread, not for setting up. -->
     <details class="border-t border-gray-600 pt-4">
-      <summary class="text-base font-semibold text-white cursor-pointer">
+      <summary class="cursor-pointer text-base font-semibold text-white">
         {{ t(":section_troubleshooting") }}
       </summary>
-      <div class="flex flex-col gap-2 mt-2">
+      <div class="mt-2 flex flex-col gap-2">
         <UiCheckbox v-model="showRawOcr">{{ t(":show_raw_ocr") }}</UiCheckbox>
-        <div class="text-gray-300 text-xs">{{ t(":rune_ratings_notice") }}</div>
+        <div class="text-xs text-gray-300">{{ t(":rune_ratings_notice") }}</div>
       </div>
     </details>
   </div>
@@ -216,14 +237,14 @@
       @mousedown="startDrag('move', $event)"
     >
       <div
-        class="absolute inset-x-0 top-0 text-center text-xs text-green-400 bg-black/60 py-0.5"
+        class="absolute inset-x-0 top-0 bg-black/60 py-0.5 text-center text-xs text-green-400"
       >
         {{ regionLabel }}
       </div>
       <div
         v-for="corner in corners"
         :key="corner.mode"
-        class="absolute w-3 h-3 bg-green-400 border border-black"
+        class="absolute h-3 w-3 border border-black bg-green-400"
         :class="corner.cursor"
         :style="corner.style"
         @mousedown.stop="startDrag(corner.mode, $event)"
@@ -313,7 +334,10 @@ function regionField(key: "x" | "y" | "width" | "height") {
       return props.configWidget.region![key];
     },
     set(value) {
-      props.configWidget.region = { ...props.configWidget.region!, [key]: value };
+      props.configWidget.region = {
+        ...props.configWidget.region!,
+        [key]: value,
+      };
     },
   });
 }
@@ -337,16 +361,25 @@ const pollIntervalSeconds = computed<number>({
   },
 });
 
-const continuousScan = configModelValue(() => props.configWidget, "continuousScan");
+const continuousScan = configModelValue(
+  () => props.configWidget,
+  "continuousScan",
+);
 const showRawOcr = configModelValue(() => props.configWidget, "showRawOcr");
-const colorCodeValues = configModelValue(() => props.configWidget, "colorCodeValues");
+const colorCodeValues = configModelValue(
+  () => props.configWidget,
+  "colorCodeValues",
+);
 const rewardNames = configModelValue(() => props.configWidget, "rewardNames");
 const trackRunes = configModelValue(() => props.configWidget, "trackRunes");
 const runeDisplay = configModelValue(() => props.configWidget, "runeDisplay");
 
 // The sample rows live in settings-preview.ts. The names and colour cards are
 // about the price line only, so they show the rows without runes.
-const noRunes = (row: ExpeditionRowData): ExpeditionRowData => ({ ...row, runes: [] });
+const noRunes = (row: ExpeditionRowData): ExpeditionRowData => ({
+  ...row,
+  runes: [],
+});
 
 // PreviewPicker hands its slot a plain string | boolean; narrow it here rather
 // than casting inside the template.
@@ -354,17 +387,37 @@ const asNames = (v: string | boolean) => v as RewardNames;
 const asMode = (v: string | boolean) => v as RuneDisplayMode;
 
 const nameOptions = computed(() => [
-  { value: "hidden", label: t(":reward_names_hidden"), sub: t(":reward_names_hidden_sub") },
-  { value: "short", label: t(":reward_names_short"), sub: t(":reward_names_short_sub") },
-  { value: "full", label: t(":reward_names_full"), sub: t(":reward_names_full_sub") },
+  {
+    value: "hidden",
+    label: t(":reward_names_hidden"),
+    sub: t(":reward_names_hidden_sub"),
+  },
+  {
+    value: "short",
+    label: t(":reward_names_short"),
+    sub: t(":reward_names_short_sub"),
+  },
+  {
+    value: "full",
+    label: t(":reward_names_full"),
+    sub: t(":reward_names_full_sub"),
+  },
 ]);
 const colorOptions = computed(() => [
   { value: true, label: t(":colors_rank"), sub: t(":colors_rank_sub") },
   { value: false, label: t(":colors_plain"), sub: t(":colors_plain_sub") },
 ]);
 const runeOptions = computed(() => [
-  { value: "summary", label: t(":rune_display_summary"), sub: t(":rune_display_summary_sub") },
-  { value: "all", label: t(":rune_display_all"), sub: t(":rune_display_all_sub") },
+  {
+    value: "summary",
+    label: t(":rune_display_summary"),
+    sub: t(":rune_display_summary_sub"),
+  },
+  {
+    value: "all",
+    label: t(":rune_display_all"),
+    sub: t(":rune_display_all_sub"),
+  },
 ]);
 
 // The marker legend is drawn with the real marker classes, from the sample
@@ -420,10 +473,26 @@ const corners: Array<{
   cursor: string;
   style: Record<string, string>;
 }> = [
-  { mode: "resize-tl", cursor: "cursor-nwse-resize", style: { left: "-6px", top: "-6px" } },
-  { mode: "resize-tr", cursor: "cursor-nesw-resize", style: { right: "-6px", top: "-6px" } },
-  { mode: "resize-bl", cursor: "cursor-nesw-resize", style: { left: "-6px", bottom: "-6px" } },
-  { mode: "resize-br", cursor: "cursor-nwse-resize", style: { right: "-6px", bottom: "-6px" } },
+  {
+    mode: "resize-tl",
+    cursor: "cursor-nwse-resize",
+    style: { left: "-6px", top: "-6px" },
+  },
+  {
+    mode: "resize-tr",
+    cursor: "cursor-nesw-resize",
+    style: { right: "-6px", top: "-6px" },
+  },
+  {
+    mode: "resize-bl",
+    cursor: "cursor-nesw-resize",
+    style: { left: "-6px", bottom: "-6px" },
+  },
+  {
+    mode: "resize-br",
+    cursor: "cursor-nwse-resize",
+    style: { right: "-6px", bottom: "-6px" },
+  },
 ];
 
 const MIN_REGION_SIZE = 0.02;
