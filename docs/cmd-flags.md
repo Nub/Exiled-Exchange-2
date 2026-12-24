@@ -19,5 +19,8 @@ You can change that as well.
 - `--no-updates` Disables automatic downloading of updates and, consequently,
 their installation.
 
+- `--no-hyprland` Disables native Hyprland support (requires Hyprland 0.56+ with
+Lua config, and `wl-clipboard`), and uses X11 to interact with the game.
+
 Since this tool is built on top of Electron/Chromium,
 it also inherits all [their command-line options](https://www.electronjs.org/docs/latest/api/command-line-switches).

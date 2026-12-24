@@ -1,10 +1,12 @@
-import { screen, globalShortcut } from "electron";
-import { uIOhook, UiohookKey, UiohookWheelEvent } from "uiohook-napi";
+import { UiohookKey, UiohookWheelEvent } from "uiohook-napi";
+import { isModKey, mergeTwoHotkeys } from "../../../ipc/KeyToCode";
 import {
-  isModKey,
-  KeyToElectron,
-  mergeTwoHotkeys,
-} from "../../../ipc/KeyToCode";
+  input as uIOhook,
+  registerShortcut,
+  setWheelEnabled,
+  unregisterShortcut,
+  unregisterShortcuts,
+} from "../platform";
 import { typeInChat, stashSearch } from "./text-box";
 import { WidgetAreaTracker } from "../windowing/WidgetAreaTracker";
 import { HostClipboard } from "./HostClipboard";
@@ -164,102 +166,98 @@ export class Shortcuts {
   }
 
   private register() {
+    setWheelEnabled(this.stashScroll);
     for (const entry of this.actions) {
-      const isOk = globalShortcut.register(
-        shortcutToElectron(entry.shortcut),
-        () => {
-          if (this.logKeys) {
-            this.logger.write(
-              `debug [Shortcuts] Action type: ${entry.action.type}`,
-            );
-          }
+      const isOk = registerShortcut(entry.shortcut, (pressPosition) => {
+        if (this.logKeys) {
+          this.logger.write(
+            `debug [Shortcuts] Action type: ${entry.action.type}`,
+          );
+        }
 
-          if (entry.keepModKeys) {
-            const nonModKey = entry.shortcut
-              .split(" + ")
-              .filter((key) => !isModKey(key))[0];
-            uIOhook.keyToggle(UiohookKey[nonModKey as UiohookKeyT], "up");
-          } else {
-            entry.shortcut
-              .split(" + ")
-              .reverse()
-              .forEach((key) => {
-                uIOhook.keyToggle(UiohookKey[key as UiohookKeyT], "up");
-              });
-          }
-
-          if (entry.action.type === "toggle-overlay") {
-            this.areaTracker.removeListeners();
-            this.overlay.toggleActiveState();
-          } else if (entry.action.type === "paste-in-chat") {
-            typeInChat(entry.action.text, entry.action.send, this.clipboard);
-          } else if (entry.action.type === "trigger-event") {
-            this.server.sendEventTo("broadcast", {
-              name: "MAIN->CLIENT::widget-action",
-              payload: { target: entry.action.target },
+        if (entry.keepModKeys) {
+          const nonModKey = entry.shortcut
+            .split(" + ")
+            .filter((key) => !isModKey(key))[0];
+          uIOhook.keyToggle(UiohookKey[nonModKey as UiohookKeyT], "up");
+        } else {
+          entry.shortcut
+            .split(" + ")
+            .reverse()
+            .forEach((key) => {
+              uIOhook.keyToggle(UiohookKey[key as UiohookKeyT], "up");
             });
-          } else if (entry.action.type === "stash-search") {
-            stashSearch(entry.action.text, this.clipboard, this.overlay);
-          } else if (entry.action.type === "copy-item") {
-            const { action } = entry;
+        }
 
-            const pressPosition = screen.getCursorScreenPoint();
+        if (entry.action.type === "toggle-overlay") {
+          this.areaTracker.removeListeners();
+          this.overlay.toggleActiveState();
+        } else if (entry.action.type === "paste-in-chat") {
+          typeInChat(entry.action.text, entry.action.send, this.clipboard);
+        } else if (entry.action.type === "trigger-event") {
+          this.server.sendEventTo("broadcast", {
+            name: "MAIN->CLIENT::widget-action",
+            payload: { target: entry.action.target },
+          });
+        } else if (entry.action.type === "stash-search") {
+          stashSearch(entry.action.text, this.clipboard, this.overlay);
+        } else if (entry.action.type === "copy-item") {
+          const { action } = entry;
 
-            this.clipboard
-              .readItemText()
-              .then((clipboard) => {
-                this.areaTracker.removeListeners();
-                this.server.sendEventTo("last-active", {
-                  name: "MAIN->CLIENT::item-text",
-                  payload: {
-                    target: action.target,
-                    clipboard,
-                    position: pressPosition,
-                    focusOverlay: Boolean(action.focusOverlay),
-                  },
-                });
-                if (action.focusOverlay && this.overlay.wasUsedRecently) {
-                  this.overlay.assertOverlayActive();
-                }
-              })
-              .catch(() => {});
+          this.clipboard
+            .readItemText()
+            .then((clipboard) => {
+              this.areaTracker.removeListeners();
+              this.server.sendEventTo("last-active", {
+                name: "MAIN->CLIENT::item-text",
+                payload: {
+                  target: action.target,
+                  clipboard,
+                  position: pressPosition,
+                  focusOverlay: Boolean(action.focusOverlay),
+                },
+              });
+              if (action.focusOverlay && this.overlay.wasUsedRecently) {
+                this.overlay.assertOverlayActive();
+              }
+            })
+            .catch(() => {});
 
-            pressKeysToCopyItemText(
-              entry.keepModKeys
-                ? entry.shortcut.split(" + ").filter((key) => isModKey(key))
-                : undefined,
-              this.gameConfig.showModsKey,
-            );
-          } else if (
-            entry.action.type === "ocr-text" &&
-            entry.action.target === "heist-gems"
-          ) {
-            if (process.platform !== "win32") return;
+          pressKeysToCopyItemText(
+            entry.keepModKeys
+              ? entry.shortcut.split(" + ").filter((key) => isModKey(key))
+              : undefined,
+            this.gameConfig.showModsKey,
+          );
+        } else if (
+          entry.action.type === "ocr-text" &&
+          entry.action.target === "heist-gems"
+        ) {
+          if (process.platform !== "win32") return;
 
-            const { action } = entry;
-            const pressTime = Date.now();
-            const imageData = this.poeWindow.screenshot();
-            this.ocrWorker
-              .findHeistGems({
-                width: this.poeWindow.bounds.width,
-                height: this.poeWindow.bounds.height,
-                data: imageData,
-              })
-              .then((result) => {
-                this.server.sendEventTo("last-active", {
-                  name: "MAIN->CLIENT::ocr-text",
-                  payload: {
-                    target: action.target,
-                    pressTime,
-                    ocrTime: result.elapsed,
-                    paragraphs: result.recognized.map((p) => p.text),
-                  },
-                });
-              })
-              .catch(() => {});
-          }
-        },
-      );
+          const { action } = entry;
+          const pressTime = Date.now();
+          const imageData = this.poeWindow.screenshot();
+          this.ocrWorker
+            .findHeistGems({
+              width: this.poeWindow.bounds.width,
+              height: this.poeWindow.bounds.height,
+              data: imageData,
+            })
+            .then((result) => {
+              this.server.sendEventTo("last-active", {
+                name: "MAIN->CLIENT::ocr-text",
+                payload: {
+                  target: action.target,
+                  pressTime,
+                  ocrTime: result.elapsed,
+                  paragraphs: result.recognized.map((p) => p.text),
+                },
+              });
+            })
+            .catch(() => {});
+        }
+      });
 
       if (!isOk) {
         this.logger.write(
@@ -268,13 +266,14 @@ export class Shortcuts {
       }
 
       if (entry.action.type === "test-only") {
-        globalShortcut.unregister(shortcutToElectron(entry.shortcut));
+        unregisterShortcut(entry.shortcut);
       }
     }
   }
 
   private unregister() {
-    globalShortcut.unregisterAll();
+    setWheelEnabled(false);
+    unregisterShortcuts();
   }
 }
 
@@ -348,11 +347,4 @@ function eventToString(e: {
   else if (shiftKey) code = `Shift + ${code}`;
 
   return code;
-}
-
-function shortcutToElectron(shortcut: string) {
-  return shortcut
-    .split(" + ")
-    .map((k) => KeyToElectron[k as keyof typeof KeyToElectron])
-    .join("+");
 }
