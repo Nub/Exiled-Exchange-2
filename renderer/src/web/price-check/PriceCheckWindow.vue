@@ -199,7 +199,8 @@ export default defineComponent({
         requestPricePrediction: false,
         // New Settings EE2
         defaultAllSelected: false,
-        itemHoverTooltip: "keybind",
+        itemHoverTooltip: "always",
+        isHoverTooltipMigrated: true,
         alwaysShowTier: false,
         coreCurrency: "exalted",
         currencyVolume: "both",

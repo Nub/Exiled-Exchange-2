@@ -1,7 +1,6 @@
-# Only the main process differs from upstream, so it is built from source, and
-# the rest (UI, item data, Electron, native modules) is taken from the official
-# AppImage. When merging a new upstream release, update `appimage.hash` and
-# `npmDepsHash`, version comes from package.json.
+# Main process and UI are built from source, the rest (Electron, native modules)
+# is taken from the official AppImage. When merging a new upstream release, update
+# `appimage.hash` and both `npmDepsHash`, version comes from package.json.
 {
   lib,
   appimageTools,
@@ -51,6 +50,30 @@
     '';
   };
 
+  renderer = buildNpmPackage {
+    pname = "${pname}-renderer";
+    inherit version;
+    src = lib.fileset.toSource {
+      root = ../.;
+      fileset = lib.fileset.unions [../renderer ../ipc];
+    };
+    sourceRoot = "source/renderer";
+    npmDepsHash = "sha256-RB0c1rpp88Fgq1hR/gzoaD78eMqT+Cu3gY/Zq0O2UQg=";
+    npmFlags = ["--ignore-scripts" "--legacy-peer-deps"];
+    npmRebuildFlags = ["--ignore-scripts"];
+    # Without type checking, CI does it
+    buildPhase = ''
+      runHook preBuild
+      npx vite build
+      runHook postBuild
+    '';
+    installPhase = ''
+      runHook preInstall
+      cp -r dist $out
+      runHook postInstall
+    '';
+  };
+
   upstream = appimageTools.extract {
     inherit pname version;
     src = appimage;
@@ -60,7 +83,8 @@
     cp -r ${upstream} $out
     chmod -R u+w $out
     asar extract $out/resources/app.asar app
-    cp ${main}/* app/
+    rm -r app/assets app/data app/images
+    cp -r --no-preserve=mode ${renderer}/. ${main}/. app/
     rm -r $out/resources/app.asar $out/resources/app.asar.unpacked
     asar pack app $out/resources/app.asar --unpack '*.node'
   '';
@@ -78,7 +102,7 @@ in
       substituteInPlace $out/share/applications/${pname}.desktop \
         --replace-fail "Exec=AppRun --sandbox %U" "Exec=${pname} %U"
     '';
-    passthru = {inherit main app;};
+    passthru = {inherit main renderer app;};
     meta = {
       description = "Path of Exile 2 price checker, with native Hyprland support";
       homepage = "https://github.com/Nub/Exiled-Exchange-2";

@@ -2,7 +2,8 @@
   <!-- Render nothing directly, all behavior is applied to the element passed via ref -->
   <tr
     ref="target"
-    @mouseenter="isHovered = true"
+    @mouseenter="handleMouseEnter"
+    @mousemove="syncShift($event.shiftKey)"
     @mouseleave="isHovered = false"
   >
     <td class="whitespace-nowrap px-2">
@@ -161,28 +162,40 @@ export default defineComponent({
     const target = ref<HTMLElement>(null!);
     const content = ref<HTMLElement>(null!);
     const { t } = useI18nNs("trade_result");
-    let instance: Instance;
+    let instance: Instance | undefined;
 
     // Shift Key Detection
     const isShiftPressed = ref(false);
     const isHovered = ref(false); // Track hover state
 
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Shift") {
-        instance.enable();
+    const syncShift = (isPressed: boolean) => {
+      if (tooltipOption.value !== "keybind") return;
+      if (isPressed === isShiftPressed.value) return;
+      isShiftPressed.value = isPressed;
+      if (isPressed) {
+        instance?.enable();
         if (isHovered.value) {
-          instance.show();
+          instance?.show();
         }
-        isShiftPressed.value = true;
+      } else {
+        instance?.hide();
+        instance?.disable();
       }
     };
 
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Shift") syncShift(true);
+    };
+
     const handleKeyUp = (event: KeyboardEvent) => {
-      if (event.key === "Shift") {
-        instance.hide();
-        instance.disable();
-        isShiftPressed.value = false;
-      }
+      if (event.key === "Shift") syncShift(false);
+    };
+
+    // Overlay doesn't receive key events until it's focused, so Shift can be
+    // already held (or released) by the time cursor gets here
+    const handleMouseEnter = (event: MouseEvent) => {
+      isHovered.value = true;
+      syncShift(event.shiftKey);
     };
 
     onMounted(() => {
@@ -220,7 +233,8 @@ export default defineComponent({
       target,
       content,
       isHovered,
-      isShiftPressed,
+      handleMouseEnter,
+      syncShift,
       ItemCategory,
       isGem: computed(
         () => props.item.category && GEM.has(props.item.category),

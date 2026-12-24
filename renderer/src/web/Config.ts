@@ -508,6 +508,14 @@ function upgradeConfig(_config: Config): Config {
   if (priceCheck.defaultCurrency === undefined) {
     priceCheck.defaultCurrency = null;
   }
+  // "keybind" was the default before. Not a new `configVersion`, because next
+  // one from upstream would have the same number and would be skipped.
+  if (!priceCheck.isHoverTooltipMigrated) {
+    if (priceCheck.itemHoverTooltip === "keybind") {
+      priceCheck.itemHoverTooltip = "always";
+    }
+    priceCheck.isHoverTooltipMigrated = true;
+  }
 
   for (const widget of config.widgets) {
     if (widget.wmType === "stash-search") {
