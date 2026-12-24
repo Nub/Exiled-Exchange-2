@@ -4,6 +4,11 @@ Two files, fetched at runtime by `renderer/src/web/expedition-check/rune-value.t
 rather than bundled into the app. They are very different kinds of thing and
 should be treated differently.
 
+Both come from
+[Exiled-Exchange-2-Expedition-Checker](https://github.com/Endre-Tonnessen/Exiled-Exchange-2-Expedition-Checker).
+The update script, its data test, the roadmap and the `own/` notes mentioned below
+live in that repository and are not part of this one.
+
 ## `rune-combinations.json` — game data
 
 poe2db.tw's Runeshape Combinations recipes: all 322, each a reward name plus
@@ -49,7 +54,8 @@ one exactly. See `rune-identity.ts`.
 
 This is a **fact about the game** and goes stale when GGG changes recipes.
 
-**Refreshing.** After every patch that touches Expedition, run from `renderer/`:
+**Refreshing.** After every patch that touches Expedition, run from `renderer/` in a
+checkout of that repository, then copy the file here:
 
 ```shell
 node scripts/update-rune-combinations.mjs --dry-run   # fetch, check, list changes
