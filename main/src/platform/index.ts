@@ -95,11 +95,12 @@ function createHyprland() {
     return undefined;
   }
   try {
-    // Requires Lua config (Hyprland 0.55+)
-    const response = execFileSync("hyprctl", ["eval", "return"], {
-      encoding: "utf8",
-      timeout: 1000,
-    });
+    // Requires Lua config, and `is_key_down` that was added in Hyprland 0.56
+    const response = execFileSync(
+      "hyprctl",
+      ["eval", "local _ = assert(hl.is_key_down)"],
+      { encoding: "utf8", timeout: 1000 },
+    );
     if (response.trim() !== "ok") return undefined;
   } catch {
     return undefined;
