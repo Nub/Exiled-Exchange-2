@@ -5,6 +5,7 @@ import type { HyprlandIpc, PointerState } from "./Ipc";
 import type { HyprlandOverlayController } from "./OverlayController";
 
 const POINTER_POLL_MS = 33;
+const ALT_CHECK_MS = 500;
 const XKB_OFFSET = 8;
 
 // uiohook codes are the same as evdev, except for keys with extended scancode
@@ -84,14 +85,16 @@ function shortcutToId(shortcut: string) {
 
 /**
  * Subset of `uIOhook` that is needed to interact with the game. Only sees
- * pointer while someone listens to it, and doesn't see keyboard at all.
+ * pointer while someone listens to it, and from keyboard only sees left Alt
+ * and presses of registered shortcuts.
  */
 export class HyprlandInput extends EventEmitter {
   // Lua code by id, compositor forgets binds when its config is reloaded
   private binds = new Map<string, string>();
   private callbacks = new Map<string, (cursor: Point) => void>();
   private heldModifiers = new Set<number>();
-  private shortcutModifiers = new Map<string, number[]>();
+  private shortcutKeys = new Map<string, number[]>();
+  private altTimer?: NodeJS.Timeout;
   private pointerTimer?: NodeJS.Timeout;
   private lastPointer?: PointerState;
   private stashScroll = false;
@@ -101,6 +104,7 @@ export class HyprlandInput extends EventEmitter {
     private overlay: HyprlandOverlayController,
   ) {
     super();
+    this.watchAlt();
     ipc.on("emit", this.handleEmit);
     ipc.on("ready", () => {
       for (const lua of this.binds.values()) ipc.eval(lua);
@@ -140,12 +144,11 @@ export class HyprlandInput extends EventEmitter {
     if (!keys) return false;
     const id = shortcutToId(shortcut);
     this.callbacks.set(id, cb);
-    this.shortcutModifiers.set(
+    this.shortcutKeys.set(
       id,
       shortcut
         .split(" + ")
-        .map((key) => UiohookKey[key as keyof typeof UiohookKey])
-        .filter((key) => key in MODIFIERS),
+        .map((key) => UiohookKey[key as keyof typeof UiohookKey]),
     );
     this.bind(id, keys);
     return true;
@@ -179,9 +182,40 @@ export class HyprlandInput extends EventEmitter {
   }
 
   private bind(id: string, keys: string, opts = "nil") {
+    this.ipc.eval(this.addBind(id, keys, opts));
+  }
+
+  private addBind(id: string, keys: string, opts: string) {
     const lua = `_G.__ee2.bind("${id}", "${keys}", ${opts})`;
     this.binds.set(id, lua);
-    this.ipc.eval(lua);
+    return lua;
+  }
+
+  /** Must be called before IPC is ready, that's when binds are registered. */
+  private watchAlt() {
+    // Without `transparent`, using Alt in any other bind (Alt + D) prevents its
+    // release from being seen. Without `ignore_mods`, NumLock does the same.
+    const opts =
+      "non_consuming = true, transparent = true, ignore_mods = true, locked = true, submap_universal = true";
+    const keys = `code:${toXkbCode(UiohookKey.Alt)}`;
+    this.addBind("alt:down", keys, `{ ${opts} }`);
+    this.addBind("alt:up", keys, `{ ${opts}, release = true }`);
+  }
+
+  // Release is not seen if binds were missing at that moment (config reload), or
+  // on another TTY. Overlay would stay invisible, but still open and take clicks.
+  private startAltCheck() {
+    clearInterval(this.altTimer);
+    this.altTimer = setInterval(() => {
+      this.ipc.eval('if _G.__ee2 then _G.__ee2.emit("alt:check") end');
+    }, ALT_CHECK_MS);
+  }
+
+  private releaseAlt(e: PointerState) {
+    clearInterval(this.altTimer);
+    this.altTimer = undefined;
+    // compositor still reports the key as held while handling its release
+    this.emit("keyup", { ...e, altKey: false, keycode: UiohookKey.Alt });
   }
 
   private unbind(id: string) {
@@ -233,10 +267,19 @@ export class HyprlandInput extends EventEmitter {
       this.emit("mousedown", e);
     } else if (id.startsWith("wheel:")) {
       this.emit("wheel", { ...e, rotation: id === "wheel:down" ? 1 : -1 });
+    } else if (id === "alt:down") {
+      this.startAltCheck();
+      this.emit("keydown", { ...e, keycode: UiohookKey.Alt });
+    } else if (id === "alt:up") {
+      this.releaseAlt(e);
+    } else if (id === "alt:check") {
+      if (this.altTimer && !e.altKey) this.releaseAlt(e);
     } else {
       const onPress = this.callbacks.get(id);
       if (!onPress) return;
-      this.heldModifiers = new Set(this.shortcutModifiers.get(id));
+      const keys = this.shortcutKeys.get(id)!;
+      this.emit("keydown", { ...e, keycode: keys.at(-1) });
+      this.heldModifiers = new Set(keys.filter((key) => key in MODIFIERS));
       onPress({ x: e.x, y: e.y });
       this.heldModifiers.clear();
     }

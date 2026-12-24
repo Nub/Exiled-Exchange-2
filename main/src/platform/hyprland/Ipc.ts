@@ -13,6 +13,7 @@ const RECONNECT_MS = 1000;
 // our hotkeys, otherwise they would stay swallowed until config reload. It also
 // calls `release`, for frozen overlay to give the mouse back to the game. If the
 // app recovers, next heartbeat finds `expired` and sets everything up again.
+// Same if `__ee2` is missing, because setup failed after config reload.
 const LUA_BOOTSTRAP = `
 if _G.__ee2 then _G.__ee2.clear() _G.__ee2.timer:set_enabled(false) end
 local s = { binds = {}, alive = true }
@@ -29,8 +30,8 @@ end
 s.emit = function(name)
   local p = hl.get_cursor_pos()
   local function down(l, r) return (hl.is_key_down(l) or hl.is_key_down(r)) and 1 or 0 end
-  hl.dispatch(hl.dsp.event(string.format("${EVENT_PREFIX}%s %f %f %d %d", name, p.x, p.y,
-    down("Control_L", "Control_R"), down("Alt_L", "Alt_R"))))
+  hl.dispatch(hl.dsp.event(string.format("${EVENT_PREFIX}%s %f %f %d %d %d", name, p.x, p.y,
+    down("Control_L", "Control_R"), down("Alt_L", "Alt_R"), down("Shift_L", "Shift_R"))))
 end
 s.bind = function(id, keys, opts)
   if s.binds[id] then s.binds[id]:remove() end
@@ -51,9 +52,9 @@ _G.__ee2 = s
 `;
 
 const LUA_HEARTBEAT = `
-if _G.__ee2 then
-  _G.__ee2.alive = true
-  if _G.__ee2.expired then hl.dispatch(hl.dsp.event("${EVENT_PREFIX}expired")) end
+if _G.__ee2 then _G.__ee2.alive = true end
+if not _G.__ee2 or _G.__ee2.expired then
+  hl.dispatch(hl.dsp.event("${EVENT_PREFIX}expired"))
 end
 `;
 
@@ -62,6 +63,7 @@ export interface PointerState {
   y: number;
   ctrlKey: boolean;
   altKey: boolean;
+  shiftKey: boolean;
 }
 
 /**
@@ -163,7 +165,9 @@ export class HyprlandIpc extends EventEmitter {
 
     if (name === "custom") {
       if (!data.startsWith(EVENT_PREFIX)) return;
-      const [id, x, y, ctrl, alt] = data.slice(EVENT_PREFIX.length).split(" ");
+      const [id, x, y, ctrl, alt, shift] = data
+        .slice(EVENT_PREFIX.length)
+        .split(" ");
       if (id === "expired") {
         this.bootstrap();
         return;
@@ -173,6 +177,7 @@ export class HyprlandIpc extends EventEmitter {
         y: Number(y),
         ctrlKey: ctrl === "1",
         altKey: alt === "1",
+        shiftKey: shift === "1",
       } satisfies PointerState);
     } else if (name === "configreloaded") {
       this.bootstrap();
