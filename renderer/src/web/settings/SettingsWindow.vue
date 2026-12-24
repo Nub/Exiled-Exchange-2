@@ -133,6 +133,7 @@ import SettingsGeneral from "./general.vue";
 import SettingsAbout from "./about.vue";
 import SettingsPricecheck from "../price-check/settings-price-check.vue";
 import SettingsItemcheck from "../item-check/settings-item-check.vue";
+import SettingsExpedition from "../expedition-check/settings-expedition.vue";
 import SettingsHelp from "./help.vue";
 import SettingsDebug from "./debug.vue";
 import SettingsMaps from "../map-check/settings-maps.vue";
@@ -342,6 +343,8 @@ function menuByType(type?: string) {
       return [[SettingsStopwatch]];
     case "item-check":
       return [[SettingsItemcheck, SettingsMaps]];
+    case "expedition-check":
+      return [[SettingsExpedition]];
     case "price-check":
       return [[SettingsPricecheck]];
     case "item-search":

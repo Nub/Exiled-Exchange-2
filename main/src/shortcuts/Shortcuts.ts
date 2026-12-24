@@ -1,6 +1,8 @@
 import { UiohookKey, UiohookWheelEvent } from "uiohook-napi";
 import { isModKey, mergeTwoHotkeys } from "../../../ipc/KeyToCode";
+import type { Rectangle } from "electron";
 import {
+  captureGameRegion,
   input as uIOhook,
   registerShortcut,
   setWheelEnabled,
@@ -12,6 +14,7 @@ import { WidgetAreaTracker } from "../windowing/WidgetAreaTracker";
 import { HostClipboard } from "./HostClipboard";
 import { OcrWorker } from "../vision/link-main";
 import type { ShortcutAction } from "../../../ipc/types";
+import type { PanelRow } from "../vision/runeshape/read-panel";
 import type { Logger } from "../RemoteLogger";
 import type { OverlayWindow } from "../windowing/OverlayWindow";
 import type { GameWindow } from "../windowing/GameWindow";
@@ -76,6 +79,10 @@ export class Shortcuts {
       if (e.action === "stash-search") {
         stashSearch(e.text, this.clipboard, this.overlay);
       }
+    });
+
+    this.server.onEventAnyClient("CLIENT->MAIN::request-ocr", (e) => {
+      this.scanRunePanel(e.region, Date.now(), !this.poeWindow.isActive);
     });
 
     uIOhook.on("keydown", (e) => {
@@ -256,6 +263,11 @@ export class Shortcuts {
               });
             })
             .catch(() => {});
+        } else if (
+          entry.action.type === "ocr-text" &&
+          entry.action.target === "expedition-price"
+        ) {
+          this.scanRunePanel(entry.action.region, Date.now());
         }
       });
 
@@ -269,6 +281,40 @@ export class Shortcuts {
         unregisterShortcut(entry.shortcut);
       }
     }
+  }
+
+  /** Always sends exactly one reply, the widget waits for it before next scan */
+  private async scanRunePanel(
+    region: Rectangle,
+    pressTime: number,
+    isSkipped = false,
+  ) {
+    const reply = {
+      target: "expedition-price",
+      pressTime,
+      ocrTime: 0,
+      paragraphs: [] as string[],
+      rows: [] as PanelRow[],
+      engineLanguage: "English",
+      skipped: isSkipped,
+      error: undefined as string | undefined,
+    };
+    if (!isSkipped) {
+      try {
+        const image = await captureGameRegion(region);
+        const { elapsed, rows } = await this.ocrWorker.readRunePanel(image);
+        reply.ocrTime = elapsed;
+        reply.rows = rows;
+        reply.paragraphs = rows.map((row) => row.text);
+      } catch (e) {
+        reply.error = (e as Error).message.slice(0, 300);
+        this.logger.write(`error [Shortcuts] Rune panel scan: ${reply.error}`);
+      }
+    }
+    this.server.sendEventTo("last-active", {
+      name: "MAIN->CLIENT::ocr-text",
+      payload: reply,
+    });
   }
 
   private unregister() {

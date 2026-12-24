@@ -1,5 +1,7 @@
 import { EventEmitter } from "node:events";
 import type { BrowserWindow, Point, Rectangle } from "electron";
+import type { ImageData } from "../../vision/utils";
+import { captureScreen } from "./capture";
 import { OVERLAY_TITLE, type HyprlandIpc } from "./Ipc";
 
 const REFRESH_DEBOUNCE_MS = 10;
@@ -132,6 +134,20 @@ export class HyprlandOverlayController {
 
   screenshot(): Buffer {
     throw new Error("Not supported on Hyprland");
+  }
+
+  /** @param region fractions (0..1) of the game window */
+  async captureRegion(region: Rectangle): Promise<ImageData> {
+    if (!this.target) throw new Error("Game window not found");
+    const { at, size } = this.target;
+    const x = Math.round(size[0] * region.x);
+    const y = Math.round(size[1] * region.y);
+    return await captureScreen({
+      x: at[0] + x,
+      y: at[1] + y,
+      width: Math.min(size[0] - x, Math.round(size[0] * region.width)),
+      height: Math.min(size[1] - y, Math.round(size[1] * region.height)),
+    });
   }
 
   // Hyprland doesn't respect input shape set by `setIgnoreMouseEvents`,
