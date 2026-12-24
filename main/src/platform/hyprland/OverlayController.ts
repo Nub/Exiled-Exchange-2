@@ -31,6 +31,7 @@ interface HyprlandClient {
   at: [number, number];
   size: [number, number];
   workspace: HyprlandWorkspace;
+  allowedOverFullscreen: boolean;
 }
 
 function toWorkspaceSelector({ id, name, address = name }: HyprlandWorkspace) {
@@ -269,6 +270,8 @@ export class HyprlandOverlayController {
     const { at, size, workspace } = this.target;
     if (
       this.raisedAddress !== this.overlay.address ||
+      // Game went fullscreen, that puts all other windows below it
+      !this.overlay.allowedOverFullscreen ||
       !isSameWorkspace(this.overlay.workspace, workspace)
     ) {
       // Not pinned, because it would be visible on all workspaces. Instead keep
