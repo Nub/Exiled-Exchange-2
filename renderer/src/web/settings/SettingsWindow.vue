@@ -133,6 +133,7 @@ import SettingsGeneral from "./general.vue";
 import SettingsAbout from "./about.vue";
 import SettingsPricecheck from "../price-check/settings-price-check.vue";
 import SettingsItemcheck from "../item-check/settings-item-check.vue";
+import SettingsExpedition from "../expedition-check/settings-expedition.vue";
 import SettingsHelp from "./help.vue";
 import SettingsDebug from "./debug.vue";
 import SettingsMaps from "../map-check/settings-maps.vue";
@@ -141,7 +142,6 @@ import SettingsStopwatch from "../stopwatch/settings-stopwatch.vue";
 import SettingsItemSearch from "../item-search/settings-item-search.vue";
 import SettingsLeveling from "../leveling/settings-leveling.vue";
 import SettingsLibrary from "../library/settings-library.vue";
-import SettingsExpedition from "../expedition-check/settings-expedition.vue";
 import { disableWidget, enableWidget, findWidget } from "./utils";
 
 function shuffle<T>(array: T[]): T[] {
@@ -343,14 +343,14 @@ function menuByType(type?: string) {
       return [[SettingsStopwatch]];
     case "item-check":
       return [[SettingsItemcheck, SettingsMaps]];
+    case "expedition-check":
+      return [[SettingsExpedition]];
     case "price-check":
       return [[SettingsPricecheck]];
     case "item-search":
       return [[SettingsItemSearch]];
     case "library":
       return [[SettingsLibrary]];
-    case "expedition-check":
-      return [[SettingsExpedition]];
     default:
       return [
         [SettingsHotkeys, SettingsChat],
