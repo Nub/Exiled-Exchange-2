@@ -18,10 +18,14 @@ export const waylandClipboard = {
     }
   },
   writeText(text: string) {
-    execFileSync("wl-copy", ["--type", "text/plain;charset=utf-8"], {
-      input: text,
-      timeout: TIMEOUT_MS,
-      stdio: ["pipe", "ignore", "ignore"],
-    });
+    try {
+      execFileSync("wl-copy", ["--type", "text/plain;charset=utf-8"], {
+        input: text,
+        timeout: TIMEOUT_MS,
+        stdio: ["pipe", "ignore", "ignore"],
+      });
+    } catch (e) {
+      console.error(`[Hyprland] wl-copy: ${(e as Error).message}`);
+    }
   },
 };

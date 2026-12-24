@@ -33,16 +33,20 @@ export const clipboard: TextClipboard = hyprland
 export function setupPlatform() {
   if (!hyprland) return;
 
-  // XWayland windows are not scaled by compositor with this option
-  if (
-    hyprctl<{ bool?: boolean }>("getoption", "xwayland:force_zero_scaling").bool
-  ) {
-    const monitors =
-      hyprctl<Array<{ scale: number; focused: boolean }>>("monitors");
-    const scale = monitors.find((monitor) => monitor.focused)?.scale ?? 1;
-    if (!app.commandLine.hasSwitch("force-device-scale-factor")) {
+  try {
+    // XWayland windows are not scaled by compositor with this option
+    if (
+      hyprctl<{ bool?: boolean }>("getoption", "xwayland:force_zero_scaling")
+        .bool &&
+      !app.commandLine.hasSwitch("force-device-scale-factor")
+    ) {
+      const monitors =
+        hyprctl<Array<{ scale: number; focused: boolean }>>("monitors");
+      const scale = monitors.find((monitor) => monitor.focused)?.scale ?? 1;
       app.commandLine.appendSwitch("force-device-scale-factor", String(scale));
     }
+  } catch (e) {
+    console.error(`[Hyprland] UI scale: ${(e as Error).message}`);
   }
   app.on("will-quit", () => {
     hyprland.ipc.evalSync("if _G.__ee2 then _G.__ee2.clear() end");

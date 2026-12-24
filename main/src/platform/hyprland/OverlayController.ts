@@ -16,6 +16,13 @@ const LUA_WINDOW_RULE = `hl.window_rule({
   opacity = "1.0 override 1.0 override 1.0 override",
 })`;
 
+interface HyprlandWorkspace {
+  // Named and special workspaces have none, or a negative one in old versions
+  id?: number;
+  name: string;
+  address?: string;
+}
+
 interface HyprlandClient {
   address: string;
   title: string;
@@ -23,7 +30,20 @@ interface HyprlandClient {
   xwayland: boolean;
   at: [number, number];
   size: [number, number];
-  workspace: { id: number; name: string };
+  workspace: HyprlandWorkspace;
+}
+
+function toWorkspaceSelector({ id, name, address = name }: HyprlandWorkspace) {
+  if (id !== undefined && id > 0) return String(id);
+  return address.startsWith("special:") ? address : `name:${address}`;
+}
+
+function isSameWorkspace(a: HyprlandWorkspace, b: HyprlandWorkspace) {
+  return toWorkspaceSelector(a) === toWorkspaceSelector(b);
+}
+
+function toLuaString(text: string) {
+  return `"${text.replace(/["\\]/g, "\\$&")}"`;
 }
 
 /**
@@ -38,6 +58,7 @@ export class HyprlandOverlayController {
   private overlay?: HyprlandClient;
   private targetHasFocus = false;
   private focusNext?: "overlay" | "target";
+  private isActivationPending = false;
   private refreshTimer?: NodeJS.Timeout;
   private isRefreshing = false;
   private isStale = false;
@@ -91,14 +112,17 @@ export class HyprlandOverlayController {
   }
 
   activateOverlay() {
-    if (!this.overlay) return;
     this.focusNext = "overlay";
     this.setInteractable(true);
-    this.focus(this.overlay);
+    // Overlay that was hidden until now is not known to compositor yet
+    this.isActivationPending = !this.overlay;
+    if (this.overlay) this.focus(this.overlay);
+    else this.scheduleRefresh();
   }
 
   focusTarget() {
     this.focusNext = "target";
+    this.isActivationPending = false;
     this.setInteractable(false);
     if (this.target) this.focus(this.target);
   }
@@ -164,6 +188,7 @@ export class HyprlandOverlayController {
     if (!this.overlay) this.raisedAddress = undefined;
 
     if (!this.target) {
+      this.isActivationPending = false;
       if (hadTarget) {
         this.targetHasFocus = false;
         this.window?.hide();
@@ -184,6 +209,7 @@ export class HyprlandOverlayController {
     if (hasFocus && !this.targetHasFocus) {
       this.targetHasFocus = true;
       this.focusNext = undefined;
+      this.isActivationPending = false;
       this.setInteractable(false);
       this.window?.showInactive();
       this.events.emit("focus");
@@ -197,7 +223,7 @@ export class HyprlandOverlayController {
       const isLeaving =
         this.focusNext === undefined ||
         (active.workspace !== undefined &&
-          active.workspace.id !== this.target.workspace.id);
+          !isSameWorkspace(active.workspace, this.target.workspace));
       if (!isOverlayActive && isLeaving) {
         this.window?.hide();
       } else if (isOverlayActive) {
@@ -205,6 +231,8 @@ export class HyprlandOverlayController {
         this.focusNext = undefined;
       }
     }
+
+    if (this.isActivationPending && this.overlay) this.activateOverlay();
   }
 
   private syncBounds() {
@@ -212,14 +240,14 @@ export class HyprlandOverlayController {
     const { at, size, workspace } = this.target;
     if (
       this.raisedAddress !== this.overlay.address ||
-      this.overlay.workspace.id !== workspace.id
+      !isSameWorkspace(this.overlay.workspace, workspace)
     ) {
       // Not pinned, because it would be visible on all workspaces. Instead keep
       // it on the same workspace, and raise to be allowed over fullscreen game.
       this.raisedAddress = this.overlay.address;
       const window = `window = "address:${this.overlay.address}"`;
       this.ipc.eval(`
-        hl.dispatch(hl.dsp.window.move({ workspace = "${workspace.id < 0 ? `name:${workspace.name}` : workspace.id}", follow = false, ${window} }))
+        hl.dispatch(hl.dsp.window.move({ workspace = ${toLuaString(toWorkspaceSelector(workspace))}, follow = false, ${window} }))
         hl.dispatch(hl.dsp.window.alter_zorder({ mode = "top", ${window} }))`);
     }
     if (

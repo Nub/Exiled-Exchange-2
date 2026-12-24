@@ -9,7 +9,8 @@ const RECONNECT_MS = 1000;
 
 // Everything we create inside the compositor lives in `_G.__ee2`. If the app
 // dies without cleaning up, the timer notices missing heartbeats and removes
-// our hotkeys, otherwise they would stay swallowed until config reload.
+// our hotkeys, otherwise they would stay swallowed until config reload. If the
+// app was only frozen, next heartbeat finds `expired` and sets them up again.
 const LUA_BOOTSTRAP = `
 if _G.__ee2 then _G.__ee2.clear() _G.__ee2.timer:set_enabled(false) end
 local s = { binds = {}, alive = true }
@@ -31,10 +32,17 @@ s.unbind = function(id)
   if s.binds[id] then s.binds[id]:remove() s.binds[id] = nil end
 end
 s.timer = hl.timer(function()
-  if not s.alive then s.clear() end
+  if not s.alive then s.clear() s.expired = true end
   s.alive = false
 end, { timeout = ${HEARTBEAT_MS * 3}, type = "repeat" })
 _G.__ee2 = s
+`;
+
+const LUA_HEARTBEAT = `
+if _G.__ee2 then
+  _G.__ee2.alive = true
+  if _G.__ee2.expired then hl.dispatch(hl.dsp.event("${EVENT_PREFIX}expired")) end
+end
 `;
 
 export interface PointerState {
@@ -63,7 +71,7 @@ export class HyprlandIpc extends EventEmitter {
     this.isStarted = true;
     this.listen();
     setInterval(() => {
-      this.eval("if _G.__ee2 then _G.__ee2.alive = true end");
+      this.eval(LUA_HEARTBEAT);
     }, HEARTBEAT_MS);
   }
 
@@ -144,6 +152,10 @@ export class HyprlandIpc extends EventEmitter {
     if (name === "custom") {
       if (!data.startsWith(EVENT_PREFIX)) return;
       const [id, x, y, ctrl, alt] = data.slice(EVENT_PREFIX.length).split(" ");
+      if (id === "expired") {
+        this.bootstrap();
+        return;
+      }
       this.emit("emit", id, {
         x: Number(x),
         y: Number(y),
