@@ -5,6 +5,7 @@ import type { HyprlandIpc, PointerState } from "./Ipc";
 import type { HyprlandOverlayController } from "./OverlayController";
 
 const POINTER_POLL_MS = 33;
+const ALT_CHECK_MS = 500;
 const XKB_OFFSET = 8;
 
 // uiohook codes are the same as evdev, except for keys with extended scancode
@@ -93,6 +94,7 @@ export class HyprlandInput extends EventEmitter {
   private callbacks = new Map<string, (cursor: Point) => void>();
   private heldModifiers = new Set<number>();
   private shortcutKeys = new Map<string, number[]>();
+  private altTimer?: NodeJS.Timeout;
   private pointerTimer?: NodeJS.Timeout;
   private lastPointer?: PointerState;
   private stashScroll = false;
@@ -200,6 +202,22 @@ export class HyprlandInput extends EventEmitter {
     this.addBind("alt:up", keys, `{ ${opts}, release = true }`);
   }
 
+  // Release is not seen if binds were missing at that moment (config reload), or
+  // on another TTY. Overlay would stay invisible, but still open and take clicks.
+  private startAltCheck() {
+    clearInterval(this.altTimer);
+    this.altTimer = setInterval(() => {
+      this.ipc.eval('if _G.__ee2 then _G.__ee2.emit("alt:check") end');
+    }, ALT_CHECK_MS);
+  }
+
+  private releaseAlt(e: PointerState) {
+    clearInterval(this.altTimer);
+    this.altTimer = undefined;
+    // compositor still reports the key as held while handling its release
+    this.emit("keyup", { ...e, altKey: false, keycode: UiohookKey.Alt });
+  }
+
   private unbind(id: string) {
     this.binds.delete(id);
     this.ipc.eval(`_G.__ee2.unbind("${id}")`);
@@ -250,10 +268,12 @@ export class HyprlandInput extends EventEmitter {
     } else if (id.startsWith("wheel:")) {
       this.emit("wheel", { ...e, rotation: id === "wheel:down" ? 1 : -1 });
     } else if (id === "alt:down") {
+      this.startAltCheck();
       this.emit("keydown", { ...e, keycode: UiohookKey.Alt });
     } else if (id === "alt:up") {
-      // compositor still reports the key as held while handling its release
-      this.emit("keyup", { ...e, altKey: false, keycode: UiohookKey.Alt });
+      this.releaseAlt(e);
+    } else if (id === "alt:check") {
+      if (this.altTimer && !e.altKey) this.releaseAlt(e);
     } else {
       const onPress = this.callbacks.get(id);
       if (!onPress) return;
