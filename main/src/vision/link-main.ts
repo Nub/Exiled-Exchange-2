@@ -41,4 +41,11 @@ export class OcrWorker {
     );
     return result;
   }
+
+  async readRunePanel(image: ImageData) {
+    return await this.api.readRunePanel(
+      Comlink.transfer(image, [image.data.buffer]),
+      path.join(__dirname, "runeshape-text.model"),
+    );
+  }
 }

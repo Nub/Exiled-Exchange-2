@@ -5,10 +5,11 @@ import {
   globalShortcut,
   screen,
 } from "electron";
-import type { Clipboard, Point } from "electron";
+import type { Clipboard, Point, Rectangle } from "electron";
 import { OverlayController } from "electron-overlay-window";
 import { uIOhook } from "uiohook-napi";
 import { KeyToElectron } from "../../../ipc/KeyToCode";
+import { cropImageFraction, type ImageData } from "../vision/utils";
 import { waylandClipboard } from "./hyprland/clipboard";
 import { HyprlandInput } from "./hyprland/Input";
 import { HyprlandIpc } from "./hyprland/Ipc";
@@ -75,6 +76,17 @@ export function unregisterShortcut(shortcut: string) {
 export function unregisterShortcuts() {
   if (hyprland) hyprland.input.unregisterShortcuts();
   else globalShortcut.unregisterAll();
+}
+
+/** @param region fractions (0..1) of the game window */
+export async function captureGameRegion(region: Rectangle): Promise<ImageData> {
+  if (hyprland) return await hyprland.overlay.captureRegion(region);
+  if (process.platform !== "win32") {
+    throw new Error("Screen capture is supported on Windows and Hyprland only");
+  }
+  const { width, height } = OverlayController.targetBounds;
+  const data = OverlayController.screenshot();
+  return cropImageFraction({ width, height, data }, region);
 }
 
 export function setWheelEnabled(isEnabled: boolean) {

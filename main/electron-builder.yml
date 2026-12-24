@@ -9,7 +9,7 @@ files:
   - "package.json"
   - from: "dist"
     to: "."
-    filter: ["main.js", "vision.js"]
+    filter: ["main.js", "vision.js", "runeshape-text.model"]
   - from: "../renderer/dist"
     to: "."
 extraMetadata:

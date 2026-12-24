@@ -15,6 +15,14 @@ export interface HostConfig {
   hideOverlayOnBlur: boolean;
 }
 
+/** Fractions (0..1) of the game window */
+export interface OcrRegion {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 export interface ShortcutAction {
   shortcut: string;
   keepModKeys?: true;
@@ -27,6 +35,11 @@ export interface ShortcutAction {
     | {
         type: "ocr-text";
         target: "heist-gems";
+      }
+    | {
+        type: "ocr-text";
+        target: "expedition-price";
+        region: OcrRegion;
       }
     | {
         type: "trigger-event";
@@ -82,6 +95,7 @@ export type IpcEvent =
   | IpcOverlayRenderState
   | IpcHideExclusiveWidget
   | IpcTrackArea
+  | IpcRequestOcr
   // events used by any type of Client:
   | IpcSaveConfig
   | IpcUpdaterState
@@ -142,6 +156,15 @@ type IpcTrackArea = Event<
   }
 >;
 
+/** Answered with "MAIN->CLIENT::ocr-text" */
+type IpcRequestOcr = Event<
+  "CLIENT->MAIN::request-ocr",
+  {
+    target: "expedition-price";
+    region: OcrRegion;
+  }
+>;
+
 type IpcHostConfig = Event<"CLIENT->MAIN::update-host-config", HostConfig>;
 
 type IpcClientIsActive = Event<
@@ -198,6 +221,12 @@ type IpcOcrText = Event<
     pressTime: number;
     ocrTime: number;
     paragraphs: string[];
+    /** position is in fractions (0..1) of the captured region's height */
+    rows?: Array<{ text: string; y: number; height: number }>;
+    /** game was not in foreground, so nothing was captured */
+    skipped?: boolean;
+    error?: string;
+    engineLanguage?: string;
   }
 >;
 
