@@ -11,6 +11,7 @@ const RECONNECT_MS = 1000;
 // dies without cleaning up, the timer notices missing heartbeats and removes
 // our hotkeys, otherwise they would stay swallowed until config reload. If the
 // app was only frozen, next heartbeat finds `expired` and sets them up again.
+// Same if `__ee2` is missing, because setup failed after config reload.
 const LUA_BOOTSTRAP = `
 if _G.__ee2 then _G.__ee2.clear() _G.__ee2.timer:set_enabled(false) end
 local s = { binds = {}, alive = true }
@@ -39,9 +40,9 @@ _G.__ee2 = s
 `;
 
 const LUA_HEARTBEAT = `
-if _G.__ee2 then
-  _G.__ee2.alive = true
-  if _G.__ee2.expired then hl.dispatch(hl.dsp.event("${EVENT_PREFIX}expired")) end
+if _G.__ee2 then _G.__ee2.alive = true end
+if not _G.__ee2 or _G.__ee2.expired then
+  hl.dispatch(hl.dsp.event("${EVENT_PREFIX}expired"))
 end
 `;
 
