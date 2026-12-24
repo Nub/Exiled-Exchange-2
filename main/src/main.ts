@@ -15,7 +15,7 @@ import { GameLogWatcher } from "./host-files/GameLogWatcher";
 import { HttpProxy } from "./proxy";
 import { installExtension, VUEJS_DEVTOOLS } from "electron-devtools-installer";
 import { FileWriter } from "./host-files/FileWriter";
-import { isHyprland, setupPlatform, startPlatform } from "./platform";
+import { setupPlatform, startPlatform } from "./platform";
 
 if (!app.requestSingleInstanceLock()) {
   app.exit();
@@ -94,7 +94,7 @@ let tray: AppTray;
       async () => {
         const overlay = new OverlayWindow(eventPipe, logger, poeWindow);
         // eslint-disable-next-line no-new
-        if (!isHyprland) new OverlayVisibility(eventPipe, overlay, gameConfig);
+        new OverlayVisibility(eventPipe, overlay, gameConfig);
         const shortcuts = await Shortcuts.create(
           logger,
           overlay,

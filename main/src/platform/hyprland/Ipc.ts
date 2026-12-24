@@ -21,8 +21,8 @@ end
 s.emit = function(name)
   local p = hl.get_cursor_pos()
   local function down(l, r) return (hl.is_key_down(l) or hl.is_key_down(r)) and 1 or 0 end
-  hl.dispatch(hl.dsp.event(string.format("${EVENT_PREFIX}%s %f %f %d %d", name, p.x, p.y,
-    down("Control_L", "Control_R"), down("Alt_L", "Alt_R"))))
+  hl.dispatch(hl.dsp.event(string.format("${EVENT_PREFIX}%s %f %f %d %d %d", name, p.x, p.y,
+    down("Control_L", "Control_R"), down("Alt_L", "Alt_R"), down("Shift_L", "Shift_R"))))
 end
 s.bind = function(id, keys, opts)
   if s.binds[id] then s.binds[id]:remove() end
@@ -50,6 +50,7 @@ export interface PointerState {
   y: number;
   ctrlKey: boolean;
   altKey: boolean;
+  shiftKey: boolean;
 }
 
 /**
@@ -151,7 +152,9 @@ export class HyprlandIpc extends EventEmitter {
 
     if (name === "custom") {
       if (!data.startsWith(EVENT_PREFIX)) return;
-      const [id, x, y, ctrl, alt] = data.slice(EVENT_PREFIX.length).split(" ");
+      const [id, x, y, ctrl, alt, shift] = data
+        .slice(EVENT_PREFIX.length)
+        .split(" ");
       if (id === "expired") {
         this.bootstrap();
         return;
@@ -161,6 +164,7 @@ export class HyprlandIpc extends EventEmitter {
         y: Number(y),
         ctrlKey: ctrl === "1",
         altKey: alt === "1",
+        shiftKey: shift === "1",
       } satisfies PointerState);
     } else if (name === "configreloaded") {
       this.bootstrap();
