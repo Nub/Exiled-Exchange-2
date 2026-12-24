@@ -1,7 +1,10 @@
 import path from "path";
 import { BrowserWindow, dialog, shell, Menu } from "electron";
 import { OVERLAY_WINDOW_OPTS } from "electron-overlay-window";
-import { overlayController as OverlayController } from "../platform";
+import {
+  isHyprland,
+  overlayController as OverlayController,
+} from "../platform";
 import type { ServerEvents } from "../server";
 import type { Logger } from "../RemoteLogger";
 import type { GameWindow } from "./GameWindow";
@@ -66,9 +69,32 @@ export class OverlayWindow {
       },
     );
 
+    if (isHyprland) this.releaseInputOnFailure(this.window);
+
     this.window.webContents.setWindowOpenHandler((details) => {
       shell.openExternal(details.url);
       return { action: "deny" };
+    });
+  }
+
+  // Overlay that can't render would keep the mouse, and can't handle Escape
+  private releaseInputOnFailure(window: BrowserWindow) {
+    let lastCrash = -Infinity;
+    window.webContents.on("render-process-gone", (_, { reason }) => {
+      if (reason === "clean-exit") return;
+      this.logger.write(`error [Overlay] Renderer is gone: ${reason}`);
+      this.assertGameActive();
+      if (Date.now() - lastCrash > 10_000) {
+        // NOTE: electron itself crashes if reloaded inside of this event
+        setTimeout(() => {
+          if (!window.isDestroyed()) window.reload();
+        }, 500);
+      }
+      lastCrash = Date.now();
+    });
+    window.on("unresponsive", () => {
+      this.logger.write("error [Overlay] Renderer is not responding");
+      this.assertGameActive();
     });
   }
 
