@@ -6,6 +6,7 @@ import { parseClipboard } from "@/parser";
 import { createFilters } from "@/web/price-check/filters/create-item-filters";
 import {
   __testExports,
+  createListingRequest,
   createTradeRequest,
   DisplayItemLine,
 } from "@/web/price-check/trade/pathofexile-trade";
@@ -104,5 +105,38 @@ describe("unrevealed mods count", () => {
     expect(body.query.filters.misc_filters?.filters.veiled?.option).toBe(
       "true",
     );
+  });
+});
+
+describe("createListingRequest", () => {
+  beforeEach(async () => {
+    setupTests();
+    await init("en");
+  });
+
+  it("narrows the search down to one listing", () => {
+    const item = parseClipboard(HeartOfTheWell.rawText)._unsafeUnwrap();
+    const filters = createFilters(item, createTestCreateOptions());
+    filters.trade.currency = "exalted_divine";
+    filters.trade.collapseListings = "api";
+    filters.trade.listed = "1week";
+
+    const search = createTradeRequest(filters, [], item);
+    const { query } = createListingRequest(filters, [], item, {
+      accountName: "Seller#1234",
+      priceAmount: 3,
+      priceCurrencyId: "divine",
+      hasPrice: true,
+    });
+
+    expect(query.name).toEqual(search.query.name);
+    expect(query.status).toEqual(search.query.status);
+    expect(query.filters.trade_filters).toEqual({
+      filters: {
+        indexed: { option: "1week" },
+        account: { input: "Seller#1234" },
+        price: { option: "divine", min: 3, max: 3 },
+      },
+    });
   });
 });

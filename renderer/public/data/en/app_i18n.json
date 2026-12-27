@@ -361,6 +361,8 @@
     "price_confidence_medium": "Medium confidence",
     "price_confidence_high": "High confidence",
     "price_outliers": "Suspicious prices ignored: {0}",
+    "visit": "Visit",
+    "visit_seller": "Open on the trade site to travel to the seller",
     "highest_volume": "Highest volume:",
     "added_augments": "Added Augment Cost:"
   },

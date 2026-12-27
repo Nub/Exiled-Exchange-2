@@ -97,6 +97,16 @@
         >{{ t("Gone") }}</span
       >
     </td>
+    <td class="pr-2 text-right">
+      <button
+        v-if="!result.isMine && !result.gone"
+        class="whitespace-nowrap rounded bg-gray-700 px-2 text-xs text-gray-400 hover:text-gray-200"
+        :title="t(':visit_seller')"
+        @click="$emit('visit-seller')"
+      >
+        <i class="fas fa-door-open" /> {{ t(":visit") }}
+      </button>
+    </td>
   </tr>
   <div ref="content">
     <!-- isHovered is mostly used here to prevent tooltip from rendering on initial load, tooltip is kinda expensive to mount -->
@@ -128,6 +138,7 @@ import { GEM, GRANTS_REAL_SKILL } from "@/parser/meta";
 export default defineComponent({
   name: "TradeItem",
   components: { TooltipItem },
+  emits: ["visit-seller"],
   props: {
     result: {
       type: Object as PropType<

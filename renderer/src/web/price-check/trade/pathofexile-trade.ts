@@ -374,7 +374,8 @@ interface TradeRequest {
         filters: {
           collapse?: FilterBoolean;
           indexed?: { option?: string };
-          price?: FilterRange | { option?: string };
+          account?: { input: string };
+          price?: FilterRange & { option?: string };
         };
       };
     };
@@ -562,6 +563,7 @@ export interface PricingResult {
   /** Shortened for display */
   priceCurrency: string;
   priceCurrencyId: string;
+  hasPrice: boolean;
   priceCurrencyRank?: number;
   normalizedPrice?: string;
   normalizedPriceCurrency?: CoreCurrency;
@@ -1437,6 +1439,7 @@ export async function requestResults(
       priceAmount: result.listing.price?.amount ?? 0,
       priceCurrency,
       priceCurrencyId,
+      hasPrice: result.listing.price != null,
       priceCurrencyRank,
       normalizedPrice,
       normalizedPriceCurrency,
@@ -1455,6 +1458,34 @@ export async function requestResults(
       gone: result.gone,
     };
   });
+}
+
+/** Same search, narrowed down to the listing of one seller at one price */
+export function createListingRequest(
+  filters: ItemFilters,
+  stats: StatFilter[],
+  item: ParsedItem,
+  listing: Pick<
+    PricingResult,
+    "accountName" | "priceAmount" | "priceCurrencyId" | "hasPrice"
+  >,
+) {
+  const body = createTradeRequest(filters, stats, item);
+  const tradeFilters = body.query.filters.trade_filters?.filters;
+  body.query.filters.trade_filters = {
+    filters: {
+      ...(tradeFilters?.indexed && { indexed: tradeFilters.indexed }),
+      account: { input: listing.accountName },
+      ...(listing.hasPrice && {
+        price: {
+          option: listing.priceCurrencyId,
+          min: listing.priceAmount,
+          max: listing.priceAmount,
+        },
+      }),
+    },
+  };
+  return body;
 }
 
 function getMinMax(roll: StatFilter["roll"]) {

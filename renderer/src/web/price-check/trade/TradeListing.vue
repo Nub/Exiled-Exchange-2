@@ -51,6 +51,7 @@
             <th v-if="showSeller" class="trade-table-heading w-full">
               <div class="px-2">{{ t(":seller") }}</div>
             </th>
+            <th class="trade-table-heading"><div>&nbsp;</div></th>
           </tr>
         </thead>
         <tbody style="overflow: scroll">
@@ -66,6 +67,7 @@
               :show-seller="showSeller"
               :item-level="filters.itemLevel"
               :quality="filters.quality"
+              @visit-seller="visitSeller(result)"
             />
           </template>
         </tbody>
@@ -137,9 +139,14 @@ import {
 import { useI18nNs } from "@/web/i18n";
 import UiPopover from "@/web/ui/Popover.vue";
 import UiErrorBox from "@/web/ui/UiErrorBox.vue";
-import { createTradeRequest } from "./pathofexile-trade";
+import {
+  createListingRequest,
+  createTradeRequest,
+  PricingResult,
+} from "./pathofexile-trade";
 import { getTradeEndpoint } from "./common";
 import { AppConfig } from "@/web/Config";
+import { Host } from "@/web/background/IPC";
 import { PriceCheckWidget } from "@/web/overlay/interfaces";
 import { ItemFilters, StatFilter } from "../filters/interfaces";
 import { ItemCategory, ParsedItem } from "@/parser";
@@ -206,6 +213,24 @@ export default defineComponent({
         : `https://${getTradeEndpoint()}/trade2/search/poe2/${props.filters.trade.league}?q=${JSON.stringify(createTradeRequest(props.filters, props.stats, props.item))}`;
     }
 
+    // Travelling needs a logged in session, and GGG has locked accounts for
+    // third-party tools doing it, so it's left to the button on the trade site.
+    function visitSeller(listing: PricingResult) {
+      const request = createListingRequest(
+        props.filters,
+        props.stats,
+        props.item,
+        listing,
+      );
+      const query = encodeURIComponent(JSON.stringify(request));
+      const link = `https://${getTradeEndpoint()}/trade2/search/poe2/${props.filters.trade.league}?q=${query}`;
+      if (widget.value.builtinBrowser && Host.isElectron) {
+        showBrowser(link);
+      } else {
+        window.open(link);
+      }
+    }
+
     // Shift Key Detection
     const isShiftPressed = ref(false);
 
@@ -266,6 +291,7 @@ export default defineComponent({
       }),
       showSeller: computed(() => widget.value.showSeller),
       makeTradeLink,
+      visitSeller,
       openTradeLink() {
         showBrowser(makeTradeLink());
       },
