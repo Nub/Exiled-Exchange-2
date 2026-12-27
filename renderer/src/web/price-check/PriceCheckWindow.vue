@@ -199,11 +199,11 @@ export default defineComponent({
         requestPricePrediction: false,
         // New Settings EE2
         defaultAllSelected: false,
-        autoSelectStats: true,
         itemHoverTooltip: "keybind",
         alwaysShowTier: false,
         coreCurrency: "exalted",
         currencyVolume: "both",
+        autoSelectStats: true,
         initialDelay: 48,
         defaultCurrency: null,
         listingType: "securable",
