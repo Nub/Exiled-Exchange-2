@@ -75,30 +75,6 @@
     '';
   };
 
-  renderer = buildNpmPackage {
-    pname = "${pname}-renderer";
-    inherit version;
-    src = lib.fileset.toSource {
-      root = ../.;
-      fileset = lib.fileset.unions [../renderer ../ipc];
-    };
-    sourceRoot = "source/renderer";
-    npmDepsHash = "sha256-RB0c1rpp88Fgq1hR/gzoaD78eMqT+Cu3gY/Zq0O2UQg=";
-    npmFlags = ["--ignore-scripts" "--legacy-peer-deps"];
-    npmRebuildFlags = ["--ignore-scripts"];
-    # Without type checking, CI does it
-    buildPhase = ''
-      runHook preBuild
-      npx vite build
-      runHook postBuild
-    '';
-    installPhase = ''
-      runHook preInstall
-      cp -r dist $out
-      runHook postInstall
-    '';
-  };
-
   upstream = appimageTools.extract {
     inherit pname version;
     src = appimage;

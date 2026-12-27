@@ -15,7 +15,12 @@ async function load(priceCheck: Partial<PriceCheckWidget>) {
   vi.mocked(Host.getConfig).mockResolvedValue(
     JSON.stringify({
       configVersion: 37,
-      widgets: [{ wmType: "price-check", wmFlags: [], ...priceCheck }],
+      widgets: [
+        { wmType: "price-check", wmFlags: [], ...priceCheck },
+        // Present, so that they aren't added from the (mocked) registry
+        { wmType: "batch-price", wmFlags: [] },
+        { wmType: "profit-craft", wmFlags: [] },
+      ],
     }),
   );
   await initConfig();
