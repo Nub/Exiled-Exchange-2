@@ -155,15 +155,13 @@ export const useBatchPrice = createGlobalState(() => {
   }
 
   async function prepareRequest(signal: AbortSignal) {
-    const { queuePricesFetch, initialLoading } = usePoeninja();
+    const { queuePricesFetch } = usePoeninja();
     // without rates prices in different currencies can't be compared
     if (Date.now() - lastRatesFetch > RATES_INTERVAL_MS) {
       lastRatesFetch = Date.now();
       queuePricesFetch();
     }
-    while (!signal.aborted && (initialLoading() || !hasSpareRequests())) {
-      await new Promise((resolve) => setTimeout(resolve, 250));
-    }
+    await waitForSpareRequests(signal);
   }
 
   async function priceRow(row: BatchRow, signal: AbortSignal) {
@@ -287,6 +285,14 @@ function hasSpareRequests() {
   return [...RATE_LIMIT_RULES.SEARCH, ...RATE_LIMIT_RULES.FETCH].every(
     ({ available, max }) => available >= Math.min(SPARE_REQUESTS, max),
   );
+}
+
+/** Resolves early when aborted */
+export async function waitForSpareRequests(signal: AbortSignal) {
+  const { initialLoading } = usePoeninja();
+  while (!signal.aborted && (initialLoading() || !hasSpareRequests())) {
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
 }
 
 export function itemName(item: ParsedItem): string {

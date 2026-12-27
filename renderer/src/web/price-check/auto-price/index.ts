@@ -28,7 +28,12 @@ import {
   rankStats,
 } from "./select-stats";
 
-export type { NotePrice, NoteCurrency, PriceEstimate } from "./estimate";
+export type {
+  ExchangeRates,
+  NotePrice,
+  NoteCurrency,
+  PriceEstimate,
+} from "./estimate";
 
 export interface PriceQuote {
   source: "trade" | "poe.ninja" | "none";

@@ -20,6 +20,19 @@ vi.mock("@/web/overlay/widget-registry", () => ({
           }),
         },
       },
+      {
+        widget: {
+          type: "profit-craft",
+          instances: "single",
+          initInstance: () => ({
+            wmId: 0,
+            wmType: "profit-craft",
+            wmFlags: [],
+            hotkey: "Ctrl + G",
+            minMargin: 10,
+          }),
+        },
+      },
     ],
   },
 }));
@@ -62,6 +75,17 @@ describe("batch price in saved config", () => {
 
     const again = await load(config);
     expect(batchPrice(again).length).toBe(1);
+  });
+
+  it("comes together with profit crafting", async () => {
+    const { widgets } = await load(saved("G", "F5"));
+    expect(widgets.map((w) => [w.wmType, w.wmId])).toEqual([
+      ["price-check", 7],
+      ["batch-price", 8],
+      ["profit-craft", 9],
+    ]);
+    expect(widgets[1]).toMatchObject({ hotkey: "Ctrl + B" });
+    expect(widgets[2]).toMatchObject({ hotkey: null });
   });
 
   it("doesn't take a hotkey that is already used", async () => {

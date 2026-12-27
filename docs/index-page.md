@@ -51,6 +51,7 @@ title: Index Page
 
 - [Price Check](/price-check)
 - [Private Leagues](/private-leagues.md)
+- [Profit Crafting](/profit-crafting)
 
 ## Q
 

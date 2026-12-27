@@ -9,6 +9,7 @@ import type { ItemSearchWidget } from "./item-search/widget";
 import { registry as widgetRegistry } from "./overlay/widget-registry.js";
 import { LibraryWidget } from "./library/widget";
 import type { BatchPriceWidget } from "./batch-price/widget";
+import type { ProfitCraftWidget } from "./profit-craft/widget";
 
 const _config = shallowRef<Config | null>(null);
 let _lastSavedConfig: Config | null = null;
@@ -723,20 +724,20 @@ function upgradeConfig(_config: Config): Config {
 
   // Not a new `configVersion`, because next one from upstream
   // would have the same number and would be skipped.
-  if (!config.widgets.some((w) => w.wmType === "batch-price")) {
-    const batchPrice = defaultConfig().widgets.find(
-      (w) => w.wmType === "batch-price",
-    ) as BatchPriceWidget;
+  for (const wmType of ["batch-price", "profit-craft"]) {
+    if (config.widgets.some((w) => w.wmType === wmType)) continue;
+    const added = defaultConfig().widgets.find((w) => w.wmType === wmType) as
+      BatchPriceWidget | ProfitCraftWidget;
     // using the same hotkey twice disables both
     const usedKeys = JSON.stringify([
       config,
       `${priceCheck.hotkeyHold} + ${priceCheck.hotkey}`,
     ]);
-    if (usedKeys.includes(`"${batchPrice.hotkey}"`)) {
-      batchPrice.hotkey = null;
+    if (usedKeys.includes(`"${added.hotkey}"`)) {
+      added.hotkey = null;
     }
-    batchPrice.wmId = Math.max(0, ...config.widgets.map((_) => _.wmId)) + 1;
-    config.widgets.push(batchPrice);
+    added.wmId = Math.max(0, ...config.widgets.map((_) => _.wmId)) + 1;
+    config.widgets.push(added);
   }
 
   /* eslint-enable */
@@ -824,6 +825,15 @@ function getConfigForHost(): HostConfig {
       shortcut: batchPrice.hotkey,
       keepModKeys: true,
       action: { type: "copy-item", target: "batch-price" },
+    });
+  }
+
+  const profitCraft = AppConfig("profit-craft") as ProfitCraftWidget;
+  if (profitCraft.hotkey) {
+    actions.push({
+      shortcut: profitCraft.hotkey,
+      keepModKeys: true,
+      action: { type: "copy-item", target: "profit-craft" },
     });
   }
 
