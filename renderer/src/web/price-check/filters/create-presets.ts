@@ -10,13 +10,16 @@ import { sumStatsByModType } from "@/parser/modifiers";
 import { ItemCategory, ItemRarity, ParsedItem } from "@/parser";
 import type { FilterPreset } from "./interfaces";
 import { createUniquePresets, PRESET_UNIQUES } from "./create-unique-filters";
+import { canRankStats, selectDesirableStats } from "../auto-price/select-stats";
 import { hasCraftingValue, likelyFinishedItem } from "./common";
 
 const ROMAN_NUMERALS = ["I", "II", "III", "IV", "V"];
 
-type CreatePresetsOptions = Omit<CreateFiltersOptions, "exact"> & {
+export type CreatePresetsOptions = Omit<CreateFiltersOptions, "exact"> & {
   searchStatRange: number;
   defaultAllSelected: boolean;
+  /** Search rares by their most desirable stats */
+  autoSelectStats?: boolean;
 };
 
 export function createPresets(
@@ -77,6 +80,10 @@ export function createPresets(
     filters: createFilters(item, { ...opts, exact: false }),
     stats: initUiModFilters(item, opts),
   };
+
+  if (opts.autoSelectStats && !opts.defaultAllSelected && canRankStats(item)) {
+    selectDesirableStats(item, pseudoPreset.stats);
+  }
 
   // Apply augments if we should
   // if (

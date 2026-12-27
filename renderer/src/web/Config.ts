@@ -8,6 +8,8 @@ import type { ItemCheckWidget } from "./item-check/widget";
 import type { ItemSearchWidget } from "./item-search/widget";
 import { registry as widgetRegistry } from "./overlay/widget-registry.js";
 import { LibraryWidget } from "./library/widget";
+import type { BatchPriceWidget } from "./batch-price/widget";
+import type { ProfitCraftWidget } from "./profit-craft/widget";
 
 const _config = shallowRef<Config | null>(null);
 let _lastSavedConfig: Config | null = null;
@@ -720,6 +722,32 @@ function upgradeConfig(_config: Config): Config {
     config.configVersion = 37;
   }
 
+  {
+    // Not tied to `configVersion`, so it can't clash with upstream versions
+    const priceCheck = config.widgets.find(
+      (w) => w.wmType === "price-check",
+    ) as widget.PriceCheckWidget;
+    priceCheck.autoSelectStats ??= true;
+  }
+
+  // Not a new `configVersion`, because next one from upstream
+  // would have the same number and would be skipped.
+  for (const wmType of ["batch-price", "profit-craft"]) {
+    if (config.widgets.some((w) => w.wmType === wmType)) continue;
+    const added = defaultConfig().widgets.find((w) => w.wmType === wmType) as
+      BatchPriceWidget | ProfitCraftWidget;
+    // using the same hotkey twice disables both
+    const usedKeys = JSON.stringify([
+      config,
+      `${priceCheck.hotkeyHold} + ${priceCheck.hotkey}`,
+    ]);
+    if (usedKeys.includes(`"${added.hotkey}"`)) {
+      added.hotkey = null;
+    }
+    added.wmId = Math.max(0, ...config.widgets.map((_) => _.wmId)) + 1;
+    config.widgets.push(added);
+  }
+
   /* eslint-enable */
 
   return config as unknown as Config;
@@ -796,6 +824,24 @@ function getConfigForHost(): HostConfig {
       shortcut: library.logItemKey,
       keepModKeys: true,
       action: { type: "copy-item", target: "log-item" },
+    });
+  }
+
+  const batchPrice = AppConfig("batch-price") as BatchPriceWidget;
+  if (batchPrice.hotkey) {
+    actions.push({
+      shortcut: batchPrice.hotkey,
+      keepModKeys: true,
+      action: { type: "copy-item", target: "batch-price" },
+    });
+  }
+
+  const profitCraft = AppConfig("profit-craft") as ProfitCraftWidget;
+  if (profitCraft.hotkey) {
+    actions.push({
+      shortcut: profitCraft.hotkey,
+      keepModKeys: true,
+      action: { type: "copy-item", target: "profit-craft" },
     });
   }
 

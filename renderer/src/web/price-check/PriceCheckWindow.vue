@@ -204,6 +204,7 @@ export default defineComponent({
         alwaysShowTier: false,
         coreCurrency: "exalted",
         currencyVolume: "both",
+        autoSelectStats: true,
         initialDelay: 48,
         defaultCurrency: null,
         listingType: "securable",

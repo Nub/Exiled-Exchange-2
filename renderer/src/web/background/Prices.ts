@@ -147,6 +147,9 @@ export const usePoeninja = createGlobalState(() => {
     undefined,
   );
 
+  /** Time of the last successful download, 0 if there are no prices */
+  const pricesUpdatedAt = shallowRef(0);
+
   const isLoading = shallowRef(false);
   let PRICES_DB: PriceDatabase = [];
   let lastUpdateTime = 0;
@@ -230,6 +233,7 @@ export const usePoeninja = createGlobalState(() => {
       priceCache = new Map<string, CurrencyValue>();
 
       lastUpdateTime = Date.now();
+      pricesUpdatedAt.value = lastUpdateTime;
     } catch (e) {
       console.warn(e);
     } finally {
@@ -440,6 +444,7 @@ export const usePoeninja = createGlobalState(() => {
   watch(leagues.selectedId, () => {
     xchgRate.value = undefined;
     PRICES_DB = [];
+    pricesUpdatedAt.value = 0;
     load(true);
   });
 
@@ -448,6 +453,7 @@ export const usePoeninja = createGlobalState(() => {
     xchgRateCurrency.value = curr ?? "exalted";
     xchgRate.value = undefined;
     PRICES_DB = [];
+    pricesUpdatedAt.value = 0;
     load(true);
   });
 
@@ -458,6 +464,7 @@ export const usePoeninja = createGlobalState(() => {
     autoCurrency,
     queuePricesFetch,
     cachedCurrencyByQuery,
+    pricesUpdatedAt: readonly(pricesUpdatedAt),
     initialLoading: () => isLoading.value && !PRICES_DB.length,
     availableCoreCurrencies: readonly(availableCoreCurrencies),
     ITEM_DROP,

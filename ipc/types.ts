@@ -220,7 +220,7 @@ type IpcUserAction = Event<
       action: "check-for-update" | "update-and-restart" | "quit";
     }
   | {
-      action: "stash-search";
+      action: "stash-search" | "copy-text";
       text: string;
     }
 >;

@@ -2,6 +2,10 @@
 title: Index Page
 ---
 
+## B
+
+- [Batch Pricing](/batch-pricing)
+
 ## C
 
 - [Chat Commands](/chat-commands)
@@ -47,6 +51,7 @@ title: Index Page
 
 - [Price Check](/price-check)
 - [Private Leagues](/private-leagues.md)
+- [Profit Crafting](/profit-crafting)
 
 ## Q
 

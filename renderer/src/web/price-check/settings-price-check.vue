@@ -151,6 +151,9 @@
     <ui-checkbox class="mb-4" v-model="showItemCheck">{{
       t(":show_item_check_links")
     }}</ui-checkbox>
+    <ui-checkbox class="mb-4" v-model="autoSelectStats">{{
+      t(":auto_select_stats")
+    }}</ui-checkbox>
     <ui-checkbox class="mb-4" v-model="defaultAllSelected">{{
       t(":default_all_selected")
     }}</ui-checkbox>
@@ -378,6 +381,10 @@ export default defineComponent({
       defaultAllSelected: configModelValue(
         () => configWidget.value,
         "defaultAllSelected",
+      ),
+      autoSelectStats: configModelValue(
+        () => configWidget.value,
+        "autoSelectStats",
       ),
       leagues,
       availableCoreCurrencies,
