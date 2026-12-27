@@ -6,6 +6,7 @@ import {
   CraftState,
   CraftStatistics,
   Material,
+  OtherOrb,
   Outcome,
   solve,
 } from "./solver";
@@ -53,6 +54,8 @@ export interface CraftRoute {
   bases: number;
   /** It's cheaper to start with a new base than to fix this item */
   startsOver: boolean;
+  /** Why the first step uses an orb of this tier, if another could be expected */
+  otherOrb?: OtherOrb;
   /** Cost if the item is kept anyway, at least for the next step */
   costToKeep: number;
 }
@@ -70,7 +73,15 @@ export function findRoute({
   prices,
   ...problem
 }: RouteProblem): CraftRoute | null {
-  const solution = solve({ ...problem, priceOf: (name) => prices[name] });
+  const priceOf = (name: string) => prices[name];
+  let solution = solve({ ...problem, priceOf });
+  if (
+    problem.perfectOrbs &&
+    (solution.isLoss || !solution.best(problem.start))
+  ) {
+    // The result sells for too little to pay for them
+    solution = solve({ ...problem, priceOf, perfectOrbs: false });
+  }
   const { cost } = solution;
   if (!Number.isFinite(cost)) return null;
 
@@ -102,7 +113,21 @@ export function findRoute({
     bases,
     startsOver: solution.best(problem.start)?.action.kind === "restart",
     costToKeep: solution.costToContinue,
+    otherOrb: otherOrbOf(solution, problem.start),
   };
+}
+
+function otherOrbOf(
+  { best, otherOrbs }: CraftSolution,
+  start: CraftState,
+): OtherOrb | undefined {
+  const used = best(start)?.action.materials[0].name;
+  if (!used?.startsWith("Perfect ")) {
+    return otherOrbs.find(({ name }) => name.startsWith("Perfect "));
+  }
+  return otherOrbs
+    .filter(({ gain }) => gain > 0)
+    .sort((a, b) => b.gain - a.gain)[0];
 }
 
 function resultsOf(runs: CraftStatistics["runs"]): CraftResult[] {

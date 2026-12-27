@@ -144,6 +144,11 @@ export interface CraftProblem {
   sales?: number[];
   /** What the item can be sold for as it is now */
   startValue?: number;
+  /**
+   * Use only Perfect Orbs of Transmutation and Augmentation. That's how the
+   * best items are made, a cheap orb would waste a slot next to a top modifier.
+   */
+  perfectOrbs?: boolean;
 }
 
 export interface CraftStatistics {
@@ -168,6 +173,16 @@ export interface Outcome {
   state: CraftState;
 }
 
+/** The same step with another orb */
+export interface OtherOrb {
+  name: string;
+  cost: number;
+  /** Chance to reach one more goal */
+  chance: number;
+  /** How much more it earns than the best action, negative if it earns less */
+  gain: number;
+}
+
 export interface CraftSolution {
   /**
    * Average cost with effort to finish the item, starting with this state.
@@ -184,6 +199,11 @@ export interface CraftSolution {
   best(
     state: CraftState,
   ): { action: CraftAction; cost: number; outcomes: Outcome[] } | undefined;
+  /**
+   * If the first step is an Orb of Transmutation or Augmentation of one tier,
+   * these are the other tiers. Only for a batch.
+   */
+  otherOrbs: OtherOrb[];
   /** Follows the best actions from the start until the item is finished */
   simulate(runs: number, random?: () => number): CraftStatistics;
   /** Same as `cost`, but with the best action other than starting over */
@@ -192,6 +212,9 @@ export interface CraftSolution {
 }
 
 const SIDES: Side[] = ["prefix", "suffix"];
+const PERFECT_ORBS = new Set(
+  [TRANSMUTATION, AUGMENTATION].map((orbs) => orbs[orbs.length - 1].name),
+);
 const MAX_STATES = 60_000;
 const MAX_STEPS = 50_000;
 const MAX_ROUNDS = 100;
@@ -910,11 +933,18 @@ export function solve(problem: CraftProblem): CraftSolution {
     return total;
   }
 
+  const isAllowed = ({ kind, materials }: CraftAction) =>
+    !problem.perfectOrbs ||
+    (kind !== "transmute" && kind !== "augment") ||
+    PERFECT_ORBS.has(materials[0].name);
+
   const isDone = (s: CraftState) =>
     s.rarity === Rarity.Rare && s.hits === allHits;
 
   // A copy, because equal goals are sorted
   const startIdx = visit(toKey(changed(problem.start, {})));
+  /** Not used, only to compare with the first step */
+  const notAllowed: Move[] = [];
   const emptyIdx = sales ? -1 : visit(encode(emptyState()));
   for (let i = 0; i < keys.length; ++i) {
     const state = decode(keys[i]);
@@ -930,13 +960,15 @@ export function solve(problem: CraftProblem): CraftSolution {
       // Nothing changes
       if (next.length === 1 && next[0] === i) continue;
       const effort = problem.effort?.[action.restart ? "base" : "step"] ?? 0;
-      moves[i].push({
+      const move = {
         action,
         cost,
         effort,
         chances: [...chances.values()],
         next,
-      });
+      };
+      if (isAllowed(action)) moves[i].push(move);
+      else if (i === startIdx) notAllowed.push(move);
     }
   }
   // #endregion
@@ -1013,7 +1045,30 @@ export function solve(problem: CraftProblem): CraftSolution {
       ),
       startIdx,
     );
+    const first = policy[startIdx]?.action;
+    const hasMore = (key: number) =>
+      bitCount(decode(key).hits) > bitCount(decode(keys[startIdx]).hits);
+    const otherOrbs =
+      first?.kind === "transmute" || first?.kind === "augment"
+        ? [...moves[startIdx], ...notAllowed]
+            .filter(({ action }) => action.kind === first.kind)
+            .filter(({ action }) => action !== first)
+            .map(({ action, cost, effort, chances, next }) => ({
+              name: action.materials[0].name,
+              cost,
+              chance: chances.reduce(
+                (sum, p, i) => (hasMore(keys[next[i]]) ? sum + p : sum),
+                0,
+              ),
+              gain:
+                chances.reduce((sum, p, i) => sum + p * value[next[i]], 0) -
+                cost -
+                effort -
+                value[startIdx],
+            }))
+        : [];
     return {
+      otherOrbs,
       states: keys.length,
       cost: spent,
       revenue,
@@ -1153,6 +1208,7 @@ export function solve(problem: CraftProblem): CraftSolution {
     simulate: (runs, random = Math.random) =>
       simulateWith(policy, runs, random),
     isLoss: false,
+    otherOrbs: [],
     states: keys.length,
     cost: canStart ? costAt(startIdx) : Infinity,
     costFrom(state) {

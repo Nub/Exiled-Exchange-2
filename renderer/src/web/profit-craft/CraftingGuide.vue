@@ -35,6 +35,9 @@
       <div v-if="advice.error" class="rounded bg-orange-800 px-1">
         {{ advice.error }}
       </div>
+      <div v-if="weakBaseText" class="text-orange-400" data-qa="weak-base">
+        {{ weakBaseText }}
+      </div>
       <div v-if="advice.isFollowUp" class="text-sm text-gray-500">
         {{ t(":follow_up") }}
       </div>
@@ -145,6 +148,13 @@
                       {{ t(":risk", [percent(step.risk)]) }}
                     </span>
                   </div>
+                  <div
+                    v-if="idx === 0 && otherOrbText"
+                    class="text-sm text-gray-400"
+                    data-qa="other-orb"
+                  >
+                    {{ otherOrbText }}
+                  </div>
                 </div>
                 <span class="whitespace-nowrap text-gray-500">{{
                   money(step.cost)
@@ -235,6 +245,31 @@ const isStopped = computed(
     plan.value?.route != null &&
     (plan.value.route.isLoss || !plan.value.route.steps.length),
 );
+
+const weakBaseText = computed(() => {
+  const { weakBase, item } = advice.value!;
+  if (!weakBase) return undefined;
+  const { behind, better } = weakBase;
+  return t(":weak_base", [
+    item!.info.name,
+    percent(behind),
+    ...better.map(nameOf),
+  ]);
+});
+
+const otherOrbText = computed(() => {
+  const other = plan.value?.route?.otherOrb;
+  if (!other) return undefined;
+  const { name, cost, chance, gain } = other;
+  return gain > 0
+    ? t(":cheaper_orb", [nameOf(name), money(cost), money(gain)])
+    : t(":better_orb", [
+        nameOf(name),
+        money(cost),
+        percent(chance),
+        money(-gain),
+      ]);
+});
 
 const verdict = computed(() => {
   if (!plan.value?.route) return undefined;

@@ -4,6 +4,7 @@ import { ItemRarity, parseClipboard, ParsedItem } from "@/parser";
 import { useLeagues } from "@/web/background/Leagues";
 import { usePoeninja } from "@/web/background/Prices";
 import { itemName, waitForSpareRequests } from "@/web/batch-price/batch";
+import { weakBaseOf, WeakBase } from "./base-rank";
 import {
   autoPriceItem,
   ExchangeRates,
@@ -75,6 +76,8 @@ export interface ItemAdvice {
   problem?: NotCraftableReason | "no_rates" | "no_goals" | "parse_error";
   error?: string;
   item?: ParsedItem;
+  /** Buyers want better bases */
+  weakBase?: WeakBase;
   /** Price of the item as it is now */
   own?: PriceQuote;
   /** In divines, zero if there is nothing to compare the item with */
@@ -131,7 +134,11 @@ export const useProfitCraft = createGlobalState(() => {
   }
 
   async function adviseOn(item: ParsedItem, previous: ItemAdvice | null) {
-    let current: ItemAdvice = { ...emptyAdvice(itemName(item)), item };
+    let current: ItemAdvice = {
+      ...emptyAdvice(itemName(item)),
+      item,
+      weakBase: weakBaseOf(item),
+    };
     const problem = whyNotCraftable(item);
     if (problem) {
       // A plan stays for the time when the modifier is revealed
@@ -208,6 +215,7 @@ export const useProfitCraft = createGlobalState(() => {
     update({ own, ownValue });
 
     const isBase = item.rarity === ItemRarity.Normal;
+    const isGoodStart = hasTopModifier(item, pool);
     await waitForSpareRequests(signal);
     const base = isBase
       ? own
@@ -227,7 +235,7 @@ export const useProfitCraft = createGlobalState(() => {
       plans = plans.with(idx, plan);
       update({
         plans,
-        ...(isPicked ? {} : { selected: mostProfitable(plans) }),
+        ...(isPicked ? {} : { selected: planToShow(plans, isGoodStart) }),
       });
     }
   }
@@ -464,6 +472,10 @@ export const useProfitCraft = createGlobalState(() => {
       basePrice: sales ? itemPrice : basePrice,
       startValue: itemPrice,
       sales,
+      perfectOrbs:
+        plan.strategy === "high_end" &&
+        item.rarity === ItemRarity.Magic &&
+        hasTopModifier(item, pool),
       signal,
     });
     const revenue = route?.revenue;
@@ -488,7 +500,10 @@ export const useProfitCraft = createGlobalState(() => {
     {
       signal,
       ...money
-    }: Pick<RouteProblem, "basePrice" | "startValue" | "sales"> & {
+    }: Pick<
+      RouteProblem,
+      "basePrice" | "startValue" | "sales" | "perfectOrbs"
+    > & {
       signal: AbortSignal;
     },
   ) {
@@ -572,7 +587,15 @@ function planToFollow(
   return isSame && plan?.route !== undefined ? plan : undefined;
 }
 
-function mostProfitable(plans: CraftPlan[]): number {
+/** Has one of the two best tiers of something that buyers want */
+function hasTopModifier(item: ParsedItem, pool: ModPool): boolean {
+  return keepersOf(item, affixesOf(item, pool)).some(({ rank }) => rank <= 1);
+}
+
+function planToShow(plans: CraftPlan[], isGoodStart: boolean): number {
+  // It would be a waste to finish a good start with cheap modifiers
+  const highEnd = plans.findIndex(({ strategy }) => strategy === "high_end");
+  if (isGoodStart && (plans[highEnd]?.profit ?? 0) > 0) return highEnd;
   const profits = plans.map(({ profit }) => profit ?? -Infinity);
   return Math.max(0, profits.indexOf(Math.max(...profits)));
 }

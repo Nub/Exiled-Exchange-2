@@ -17,6 +17,10 @@ Click a target to see its steps. Each one shows what to use, the chance that it 
 
 It plans for batches, so it doesn't try to save every item. When finishing one costs more than it adds to the price, the guide tells you to sell it or to drop it and take the next base. It also counts your time, about 0.005 divine per click and 0.1 divine per base, so it doesn't suggest hundreds of tries with the cheapest orbs. This time is not included in the costs you see.
 
+A magic item with one of the two best tiers of a wanted modifier starts with the high end target, and with a Perfect Orb of Augmentation. When the finished item sells for too little to pay for that orb, the guide uses a cheaper one and tells how much the Perfect one would lose.
+
+The guide warns when the base is weak. For body armour, good bases are those with the highest defences and those of the highest level, which have an implicit modifier. For other armour, shields and foci, these are the two with the highest defences. It can't tell for weapons and jewellery.
+
 Press `Ctrl + G` on the item again after every step. The plan continues from what you got, without new trade searches. The next base of the same type follows the same plan. The guide stays over the game after `Ctrl + G`, and hides with the other windows when you close the overlay. **New plan** forgets the target and starts from the item as it is.
 
 ### Recipes to repeat

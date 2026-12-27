@@ -10,6 +10,7 @@ import {
   NotePrice,
   PriceQuote,
 } from "@/web/price-check/auto-price";
+import { weakBaseOf } from "@/web/profit-craft/base-rank";
 import {
   ENHANCEMENT_REFS,
   ESSENCE_MODS,
@@ -270,12 +271,36 @@ Item Level: 82
     "Incurable Hide": 118,
   };
 
-  async function routeFor(size: number, depth: number, sold: number[]) {
+  /** Item text from a player */
+  const CLANDESTINE = `Item Class: Body Armours
+Rarity: Magic
+Banshee's Clandestine Jacket
+--------
+Evasion Rating: 353 (augmented)
+Energy Shield: 113 (augmented)
+--------
+Requires: Level 60, 48 Dex, 48 Int
+--------
+Sockets: S 
+--------
+Item Level: 79
+--------
+{ Prefix Modifier "Banshee's" (Tier: 1) — Evasion, Energy Shield }
++145(142-161) to Evasion Rating
++48(43-48) to maximum Energy Shield
+`;
+
+  async function routeFor(
+    size: number,
+    depth: number,
+    sold: number[],
+    { text = CHEST, perfectOrbs = false } = {},
+  ) {
     const divine = 376.6;
     for (const [name, exalted] of Object.entries(MARKET)) {
       prices.set(name, exalted / divine);
     }
-    const item = parse(CHEST);
+    const item = parse(text);
     const pool = (await modPoolOf(item))!;
     const { goals, start } = chooseTarget(item, pool, { size, depth, priceOf });
     const rungs = rungsOf(goals).map((rung, i) => ({
@@ -284,11 +309,12 @@ Item Level: 82
     }));
     const route = findRoute({
       category: item.category!,
-      itemLevel: 82,
+      itemLevel: item.itemLevel!,
       pool,
       goals,
       start,
       basePrice: 0.1,
+      perfectOrbs,
       sales: salesOf(goals, rungs),
       effort: { step: 0.005, base: 0.1 },
       prices: Object.fromEntries(prices),
@@ -314,6 +340,42 @@ Item Level: 82
       { name: "Perfect Orb of Augmentation", count: 1 },
     ]);
     expect(route.steps[1].action.kind).toBe("regal");
+  });
+
+  it("uses a Perfect Augmentation on a high end item if it pays off", async () => {
+    const options = { text: CLANDESTINE, perfectOrbs: true };
+    const firstOf = async (sold: number[]) => {
+      const { route } = await routeFor(6, 1, sold, options);
+      const [{ action }] = route.steps;
+      return { orb: action.materials[0].name, other: route.otherOrb };
+    };
+
+    const good = await firstOf([0.6, 3, 15, 72]);
+    expect(good.orb).toBe("Perfect Orb of Augmentation");
+
+    // Tells why it's not the one that everybody uses
+    const poor = await firstOf([0.1, 0.5, 2.5, 12]);
+    expect(poor.orb).not.toMatch(/^Perfect/);
+    expect(poor.other!.name).toBe("Perfect Orb of Augmentation");
+    expect(poor.other!.chance).toBeGreaterThan(0.3);
+    expect(poor.other!.gain).toBeLessThan(0);
+  }, 30_000);
+
+  it("warns when the base is not one of the two best", () => {
+    const weak = weakBaseOf(parse(CLANDESTINE))!;
+    expect(weak.better).toEqual(["Assassin Garb", "Austere Garb"]);
+    expect(weak.behind).toBeCloseTo(0.27);
+
+    const onBase = (refName: string) =>
+      weakBaseOf(whiteBase(refName)!)?.better ?? null;
+    expect(weakBaseOf(parse(CHEST))).toBeUndefined();
+    expect(onBase("Assassin Garb")).toBeNull();
+    expect(onBase("Vaal Wraps")).toBeNull();
+    expect(onBase("Elegant Wraps")).toEqual(["Secured Wraps", "Vaal Wraps"]);
+    expect(onBase("Gold Ring")).toBeNull();
+    for (const refName of RECIPE_BASES) {
+      expect(onBase(refName), refName).toBeNull();
+    }
   });
 
   it("goes on with an essence when cheap modifiers are enough", async () => {
@@ -415,8 +477,8 @@ describe("useProfitCraft", () => {
       expect(route!.chanceOfProfit).toBeGreaterThan(0.5);
     }
     expect(plans.at(-1)!.route!.steps.length).toBeGreaterThan(2);
-    const best = Math.max(...plans.map(({ profit }) => profit!));
-    expect(plans[selected].profit).toBe(best);
+    // It already has one of the two best tiers
+    expect(plans[selected].strategy).toBe("high_end");
   });
 
   it("follows the item without new searches", async () => {
