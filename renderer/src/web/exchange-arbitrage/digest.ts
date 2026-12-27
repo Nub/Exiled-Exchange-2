@@ -32,8 +32,8 @@ export interface Trade {
   worstRate: number;
   /** Amount of `from` that changed hands */
   volume: number;
-  /** The least of `to` that was on offer at any time */
-  stock: number;
+  /** Most of `from` that was on offer, a new order waits behind it */
+  queue: number;
 }
 
 /** Trades of one hour by the item that is given, then the one received */
@@ -78,7 +78,7 @@ function addTrade(
     rate,
     worstRate: Math.min(rate, ...extremes),
     volume: given,
-    stock: entry.lowest_stock[toId] ?? 0,
+    queue: entry.highest_stock[fromId] ?? 0,
   });
 }
 
@@ -86,4 +86,54 @@ function addTrade(
 function refNameOf(id: string): string | undefined {
   const key = id.slice(id.lastIndexOf("/") + 1);
   return (ITEM_IDS as Partial<Record<string, string>>)[key];
+}
+
+/** An item sold for a currency that few use for it has a chance price */
+const MIN_PAIR_SHARE = 0.05;
+
+/**
+ * Prices to plan with: the less favourable of the newest hour and the average
+ * of all hours. Volume and queue are for one hour. Pairs that hold only a small
+ * part of an item's trades are left out. Their prices are far off, because the
+ * trades are made by the few people who don't compare.
+ * @param hours newest first
+ */
+export function summarize(hours: HourMarket[], hubs: string[]): HourMarket {
+  const market: HourMarket = new Map();
+  for (const [from, trades] of hours[0] ?? []) {
+    const summaries = new Map<string, Trade>();
+    for (const [to, trade] of trades) {
+      const isUsual = [from, to].every(
+        (item) =>
+          hubs.includes(item) ||
+          shareOfTrades(hours, item, item === from ? to : from) >=
+            MIN_PAIR_SHARE,
+      );
+      if (!isUsual) continue;
+
+      const given = sum(hours, (hour) => hour.get(from)?.get(to)?.volume);
+      const received = sum(hours, (hour) => hour.get(to)?.get(from)?.volume);
+      const rate = Math.min(trade.rate, received / given);
+      summaries.set(to, {
+        ...trade,
+        rate,
+        worstRate: Math.min(rate, trade.worstRate),
+        volume: given / hours.length,
+      });
+    }
+    market.set(from, summaries);
+  }
+  return market;
+}
+
+function shareOfTrades(hours: HourMarket[], item: string, other: string) {
+  const inPair = sum(hours, (hour) => hour.get(item)?.get(other)?.volume);
+  const total = sum(hours, (hour) =>
+    sum([...(hour.get(item)?.values() ?? [])], (trade) => trade.volume),
+  );
+  return inPair / total;
+}
+
+function sum<T>(list: T[], valueOf: (entry: T) => number | undefined) {
+  return list.reduce((total, entry) => total + (valueOf(entry) ?? 0), 0);
 }

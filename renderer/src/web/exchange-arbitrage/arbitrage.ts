@@ -1,22 +1,23 @@
 import { CONVERSIONS, Conversion } from "./conversions";
-import type { HourMarket, Trade } from "./digest";
+import { HourMarket, summarize, Trade } from "./digest";
 import { GOLD_FEES } from "./gold-fees";
 
 /** Currencies that almost everything is traded for, loops start with them */
-const HUBS = ["Exalted Orb", "Chaos Orb", "Divine Orb"];
+const EXALTED = "Exalted Orb";
 const DIVINE = "Divine Orb";
+const HUBS = [EXALTED, "Chaos Orb", DIVINE];
 
 const MAX_ITEM_TRADES = 3;
 const MAX_CONVERSIONS = 2;
-/** Of what was traded in all known hours, more would move the price */
-const VOLUME_SHARE = 0.1;
+/** Of what is traded in an hour, more would move the price or take a day */
+const VOLUME_SHARE = 0.3;
+/** In hours, prices don't stay the same for longer */
+const MAX_WAIT = 24;
 /** Loops through two items are compared only for the best of each */
 const BEST_PATHS = 12;
-/** A longer loop has to earn this much more than its parts */
-const LONGER_IS_WORTH = 0.02;
+/** A longer loop has to return this many times what its parts do */
+const LONGER_IS_WORTH = 1.08;
 const SIZES_TO_TRY = 200;
-/** Profit worth giving up for a loop that costs less gold */
-const PROFIT_FOR_GOLD = 0.1;
 /** Three times a third is 2.9999999999999996 */
 const ROUNDING_ERROR = 1e-6;
 
@@ -33,8 +34,8 @@ interface Path {
 export type PlanStep = Step & {
   gives: number;
   gets: number;
-  /** Less was on offer than the step needs, so the order has to wait */
-  waits: boolean;
+  /** Hours until the offers that are already there are sold */
+  wait: number;
 };
 
 export interface Loop {
@@ -45,8 +46,9 @@ export interface Loop {
   spent: number;
   earned: number;
   /** In divines */
-  cost: number;
   profit: number;
+  /** Profit in Exalted Orbs for 100,000 gold, undefined if a fee isn't known */
+  perGold?: number;
   /** Profit relative to the cost, after rounding to whole items */
   margin: number;
   /** The same if every trade gets the least favourable price of the hour */
@@ -54,15 +56,22 @@ export interface Loop {
   /** Hours when it earned a profit, out of the ones when it was possible */
   hoursGood: number;
   hoursSeen: number;
+  /** Hours for all steps, if nothing changes meanwhile */
+  wait: number;
   gold: number;
   /** Items with a gold fee that isn't known and isn't included */
   goldUnknown: string[];
 }
 
+export type RankBy = "profit" | "gold";
+
 export interface LoopOptions {
   minMargin: number;
   /** Most to spend on one run, in divines */
   budget: number;
+  /** Most gold to pay for one run, no limit by default */
+  maxGold?: number;
+  rankBy?: RankBy;
 }
 
 const CONVERSIONS_FROM = new Map<string, Conversion[]>();
@@ -78,15 +87,15 @@ for (const conversion of CONVERSIONS) {
  */
 export function findLoops(
   hours: HourMarket[],
-  { minMargin, budget }: LoopOptions,
+  { minMargin, budget, maxGold = Infinity, rankBy = "profit" }: LoopOptions,
 ): Loop[] {
-  const [market] = hours;
-  if (!market) return [];
+  if (!hours.length) return [];
+  const market = summarize(hours, HUBS);
 
   const loops: Loop[] = [];
   for (const path of candidatePaths(market, 1 + minMargin)) {
-    const loop = planLoop(path.steps, hours, budget);
-    if (!loop || loop.margin < minMargin) continue;
+    const loop = planLoop(path.steps, market, budget, maxGold);
+    if (!loop || loop.margin < minMargin || loop.wait > MAX_WAIT) continue;
 
     const margins = hours
       .map((hour) => rateOf(path.steps, hour))
@@ -98,30 +107,25 @@ export function findLoops(
     if (loop.hoursGood * 2 <= loop.hoursSeen) continue;
     loops.push(loop);
   }
-  return bestPerItems(loops.sort((a, b) => b.profit - a.profit));
+  const rankOf = (loop: Loop) =>
+    rankBy === "gold" ? (loop.perGold ?? -1) : loop.profit;
+  return bestPerItems(
+    loops.sort((a, b) => rankOf(b) - rankOf(a) || b.profit - a.profit),
+  );
 }
 
 /** The same items through other currencies are the same opportunity */
 function bestPerItems(loops: Loop[]): Loop[] {
-  const best = new Map<string, Loop>();
-  const mostProfit = new Map<string, number>();
-  for (const loop of loops) {
+  const seen = new Set<string>();
+  return loops.filter((loop) => {
     const items = loop.steps
       .map((step) => step.to)
       .filter((name) => !HUBS.includes(name));
     const key = items.sort().join();
-    const chosen = best.get(key);
-    if (!chosen) {
-      mostProfit.set(key, loop.profit);
-      best.set(key, loop);
-    } else if (
-      loop.gold < chosen.gold &&
-      loop.profit >= mostProfit.get(key)! * (1 - PROFIT_FOR_GOLD)
-    ) {
-      best.set(key, loop);
-    }
-  }
-  return [...best.values()].sort((a, b) => b.profit - a.profit);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 function tradeOf(market: HourMarket, from: string, to: string) {
@@ -176,7 +180,7 @@ function candidatePaths(market: HourMarket, minRate: number): Path[] {
           if (home.steps.some((s) => s.to !== a && items.has(s.to))) continue;
           const path = join(out, home);
           const best = Math.max(1, out.rate * back, there * home.rate);
-          if (path.rate > best + LONGER_IS_WORTH) found.push(path);
+          if (path.rate > best * LONGER_IS_WORTH) found.push(path);
         }
       }
     }
@@ -276,30 +280,30 @@ function rateOf(
 /** Finds the amount to start with that earns the most in whole items */
 function planLoop(
   steps: Step[],
-  hours: HourMarket[],
+  market: HourMarket,
   budget: number,
+  maxGold: number,
 ): Loop | undefined {
-  const [market] = hours;
   const start = steps[0].from;
   const startValue =
     start === DIVINE ? 1 : tradeOf(market, start, DIVINE)?.rate;
   if (!startValue) return undefined;
 
   let most = budget / startValue;
+  let goldForOne = 0;
   let rate = 1;
   for (const step of steps) {
     if (step.type === "trade") {
       const trade = tradeOf(market, step.from, step.to)!;
-      const volume = hours.reduce(
-        (sum, hour) => sum + (tradeOf(hour, step.from, step.to)?.volume ?? 0),
-        0,
-      );
-      most = Math.min(most, (volume * VOLUME_SHARE) / rate);
+      most = Math.min(most, (trade.volume * VOLUME_SHARE) / rate);
       rate *= trade.rate;
+      goldForOne += rate * (GOLD_FEES[step.to] ?? 0);
     } else {
       rate /= step.conversion.count;
     }
   }
+
+  if (goldForOne) most = Math.min(most, maxGold / goldForOne);
 
   let best: { spent: number; plan: PlanStep[]; earned: number } | undefined;
   for (const spent of startAmounts(steps, market, most)) {
@@ -314,27 +318,33 @@ function planLoop(
 
   const { spent, earned, plan } = best;
   const received = plan.filter((step) => step.type === "trade");
+  const gold = received.reduce(
+    (sum, step) => sum + step.gets * (GOLD_FEES[step.to] ?? 0),
+    0,
+  );
+  const goldUnknown = received
+    .map((step) => step.to)
+    .filter((name) => GOLD_FEES[name] === undefined);
+  const profit = (earned - spent) * startValue;
+  const exalted = tradeOf(market, DIVINE, EXALTED)?.rate;
   return {
     id: [start, ...steps.map((step) => step.to)].join(">"),
     steps: plan,
     start,
     spent,
     earned,
-    cost: spent * startValue,
-    profit: (earned - spent) * startValue,
+    profit,
+    perGold:
+      goldUnknown.length || !exalted
+        ? undefined
+        : (profit * exalted * 100_000) / gold,
     margin: earned / spent - 1,
     worstMargin: rateOf(steps, market, "worstRate")! - 1,
     hoursGood: 0,
     hoursSeen: 0,
-    gold: received.reduce(
-      (sum, step) => sum + step.gets * (GOLD_FEES[step.to] ?? 0),
-      0,
-    ),
-    goldUnknown: [
-      ...new Set(
-        received.map((step) => step.to).filter((name) => !GOLD_FEES[name]),
-      ),
-    ],
+    gold,
+    goldUnknown,
+    wait: plan.reduce((sum, step) => sum + step.wait, 0),
   };
 }
 
@@ -379,10 +389,12 @@ function runSteps(
   for (const step of steps) {
     const gets = Math.floor(amount * rateOf([step], market)! + ROUNDING_ERROR);
     if (gets < 1) return undefined;
-    const waits =
-      step.type === "trade" &&
-      tradeOf(market, step.from, step.to)!.stock < gets;
-    plan.push({ ...step, gives: amount, gets, waits });
+    let wait = 0;
+    if (step.type === "trade") {
+      const { queue, volume } = tradeOf(market, step.from, step.to)!;
+      wait = (queue + amount) / volume;
+    }
+    plan.push({ ...step, gives: amount, gets, wait });
     amount = gets;
   }
   return plan;

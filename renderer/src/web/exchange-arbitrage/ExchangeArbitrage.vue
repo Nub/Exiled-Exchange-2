@@ -1,16 +1,35 @@
 <template>
   <section class="mt-1 border-t border-gray-600 pt-2">
-    <div class="flex items-baseline gap-2">
-      <h2 class="text-gray-400">{{ t(":title") }}</h2>
-      <label class="ml-auto text-sm text-gray-500" :title="t(':budget_help')">
+    <h2 class="text-gray-400">{{ t(":title") }}</h2>
+    <div class="flex flex-wrap items-baseline gap-x-4 text-sm text-gray-500">
+      <label>
+        {{ t(":rank_by") }}
+        <select v-model="rankBy" class="rounded bg-gray-900 text-gray-300">
+          <option value="profit">{{ t(":rank_profit") }}</option>
+          <option value="gold">{{ t(":rank_gold") }}</option>
+        </select>
+      </label>
+      <label :title="t(':budget_help')">
         {{ t(":budget") }}
         <input
           v-model.number="budget"
           type="number"
           min="0"
-          class="w-16 rounded bg-gray-900 px-1 text-gray-300"
+          class="w-14 rounded bg-gray-900 px-1 text-gray-300"
         />
         div
+      </label>
+      <label :title="t(':max_gold_help')">
+        {{ t(":max_gold") }}
+        <input
+          v-model.number="maxGold"
+          type="number"
+          min="0"
+          step="50"
+          :placeholder="t(':no_limit')"
+          class="w-20 rounded bg-gray-900 px-1 text-gray-300"
+        />
+        {{ t(":thousand_gold") }}
       </label>
     </div>
     <div v-if="hours.length" class="text-sm text-gray-500">
@@ -29,13 +48,14 @@
         <thead class="text-left text-gray-500">
           <tr>
             <th class="font-normal">{{ t(":route") }}</th>
-            <th class="w-24 font-normal">{{ t(":spend") }}</th>
-            <th class="w-28 font-normal">{{ t(":profit") }}</th>
-            <th class="w-16 font-normal" :title="t(':worst_help')">
-              {{ t(":worst") }}
+            <th class="w-20 font-normal">{{ t(":spend") }}</th>
+            <th class="w-24 font-normal">{{ t(":profit") }}</th>
+            <th class="w-16 font-normal">{{ t(":gold") }}</th>
+            <th class="w-20 font-normal" :title="t(':per_gold_help')">
+              {{ t(":per_gold") }}
             </th>
-            <th class="w-14 font-normal" :title="t(':hours_help')">
-              {{ t(":hours") }}
+            <th class="w-12 font-normal" :title="t(':wait_help')">
+              {{ t(":wait") }}
             </th>
           </tr>
         </thead>
@@ -49,9 +69,12 @@
               <td>
                 <div class="truncate">{{ titleOf(loop) }}</div>
                 <div class="truncate text-sm text-gray-500">
-                  {{ t(":steps", [loop.steps.length, goldShort(loop)]) }}
+                  {{ t(":steps", [loop.steps.length]) }}
                   <span v-if="needsHiveblood(loop)" class="text-orange-400">{{
                     t(":hiveblood")
+                  }}</span>
+                  <span v-if="isUnsure(loop)" class="text-orange-400">{{
+                    t(":unsure")
                   }}</span>
                 </div>
               </td>
@@ -62,22 +85,30 @@
                   percentText(loop.margin)
                 }}</span>
               </td>
-              <td :class="{ 'text-orange-400': loop.worstMargin < 0 }">
-                {{ percentText(loop.worstMargin) }}
-              </td>
-              <td>{{ loop.hoursGood }}/{{ loop.hoursSeen }}</td>
+              <td>{{ goldShort(loop) }}</td>
+              <td>{{ perGoldText(loop) }}</td>
+              <td>{{ waitText(loop.wait) }}</td>
             </tr>
             <tr v-if="selected === loop.id">
-              <td colspan="5">
+              <td colspan="6">
                 <ol class="list-decimal py-1 pl-6 text-gray-300">
                   <li v-for="(step, idx) in loop.steps" :key="idx">
                     {{ stepText(step) }}
-                    <span v-if="step.waits" class="text-orange-400">{{
-                      t(":waits")
+                    <span v-if="step.wait >= 0.5" class="text-gray-500">{{
+                      t(":step_wait", [waitText(step.wait)])
                     }}</span>
                   </li>
                 </ol>
-                <div class="text-sm text-gray-500">{{ goldText(loop) }}</div>
+                <div class="text-sm text-gray-500">
+                  {{ goldText(loop) }}
+                  {{
+                    t(":reliability", [
+                      loop.hoursGood,
+                      loop.hoursSeen,
+                      percentText(loop.worstMargin),
+                    ])
+                  }}
+                </div>
               </td>
             </tr>
           </template>
@@ -95,7 +126,7 @@ import { displayRounding } from "@/web/background/Prices";
 import { useI18nNs } from "@/web/i18n";
 import type { WidgetManager } from "../overlay/interfaces.js";
 import { nameOf } from "../profit-craft/format.js";
-import { findLoops, Loop, PlanStep } from "./arbitrage.js";
+import { findLoops, Loop, PlanStep, RankBy } from "./arbitrage.js";
 import { useExchangeHistory } from "./history.js";
 
 const props = defineProps<{
@@ -116,6 +147,9 @@ const { t } = useI18nNs("exchange_arbitrage");
 const { hours, isLoading, error, load } = useExchangeHistory();
 
 const budget = useLocalStorage("exchange-arbitrage-budget", 10);
+/** In thousands, empty for no limit */
+const maxGold = useLocalStorage<number | "">("exchange-arbitrage-gold", "");
+const rankBy = useLocalStorage<RankBy>("exchange-arbitrage-rank", "gold");
 const selected = shallowRef<string | null>(null);
 
 watch(
@@ -134,6 +168,8 @@ const loops = computed(() =>
           minMargin: props.minMargin / 100,
           // The field is an empty string while it's being typed in
           budget: Number(budget.value) || 0,
+          maxGold: Number(maxGold.value) * 1000 || undefined,
+          rankBy: rankBy.value,
         },
       ).slice(0, MOST_SHOWN)
     : [],
@@ -198,8 +234,23 @@ function goldShort({ gold, goldUnknown }: Loop) {
   return displayRounding(gold, false, true) + (goldUnknown.length ? "+" : "");
 }
 
+function perGoldText({ perGold }: Loop) {
+  return perGold === undefined ? "?" : `${displayRounding(perGold)} ex`;
+}
+
+function waitText(hours: number) {
+  return hours < 1 ? "<1 h" : `${Math.round(hours)} h`;
+}
+
+/** Sources disagree on whether essences forge into the next tier for certain */
+function isUnsure({ steps }: Loop) {
+  return steps.some(
+    (step) => step.type === "convert" && step.from.includes("Essence of"),
+  );
+}
+
 function goldText({ gold, goldUnknown }: Loop) {
-  const known = t(":gold", [gold.toLocaleString("en")]);
+  const known = t(":gold_total", [gold.toLocaleString("en")]);
   return goldUnknown.length
     ? `${known} ${t(":gold_unknown", [goldUnknown.map(nameOf).join(", ")])}`
     : known;

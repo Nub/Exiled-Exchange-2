@@ -10,6 +10,12 @@ const ANNUL = "Metadata/Items/Currency/CurrencyRemoveMod";
 const SPLINTER = "Metadata/Items/Currency/CurrencyAfflictionShard";
 const SIMULACRUM = "Metadata/Items/Currency/CurrencyAfflictionFragment";
 
+const VAAL = "Metadata/Items/Currency/CurrencyCorrupt";
+const GREATER_JEWELLER = "Metadata/Items/Currency/CurrencyAddSkillGemSocket4";
+const PERFECT_AUG = "Metadata/Items/Currency/CurrencyAddModToMagic3";
+
+const INFUSER = "Metadata/Items/Currency/CurrencyIncursionCorruptTablet";
+
 const LEAGUE = "Conquerors of Wraeclast";
 const OPTIONS = { minMargin: 0.05, budget: 100 };
 
@@ -31,7 +37,7 @@ function hour(pairs: Pair[]) {
   const digest: Digest = {
     next_change_id: 0,
     markets: pairs.map(([a, b, volumeA, volumeB, extra = {}]) => {
-      const { lowest, highest, stock = 1e9, league = LEAGUE } = extra;
+      const { lowest, highest, stock = 0, league = LEAGUE } = extra;
       const average = volumeB ? volumeA / volumeB : 0;
       return {
         league,
@@ -112,7 +118,8 @@ describe("findLoops", () => {
     const [loop] = findLoops([market, market], OPTIONS);
     expect(loop.id).toBe("Chaos Orb>Omen of Whittling>Divine Orb>Chaos Orb");
     expect(loop.margin).toBeCloseTo(0.2, 1);
-    expect(loop.cost).toBeLessThanOrEqual(OPTIONS.budget);
+    // In chaos, 25 for a Divine Orb
+    expect(loop.spent).toBeLessThanOrEqual(OPTIONS.budget * 25);
     expect(loop.steps.map((step) => step.type)).toEqual([
       "trade",
       "trade",
@@ -182,41 +189,79 @@ describe("findLoops", () => {
     expect(loop).toMatchObject({ hoursGood: 2, hoursSeen: 3 });
   });
 
-  it("tells the worst case, the gold and when an order has to wait", () => {
+  it("tells the worst case, the gold and how long the orders wait", () => {
     const market = hour([
       ...FAIR,
-      [CHAOS, OMEN, 50_000, 1000, { highest: 60, stock: 3 }],
+      [CHAOS, OMEN, 50_000, 1000, { highest: 60, stock: 100_000 }],
       [OMEN, DIV, 1000, 2400],
     ]);
     const [loop] = findLoops([market, market], OPTIONS);
     expect(loop.worstMargin).toBeCloseTo((2.4 * 25) / 60 - 1);
-    expect(loop.steps.map((step) => step.waits)).toEqual([true, false, false]);
+    // 100,000 chaos are on offer already, 50,000 are taken in an hour
+    expect(loop.steps[0].wait).toBeCloseTo((100_000 + loop.spent) / 50_000);
     const [omens, divines, chaos] = loop.steps.map((step) => step.gets);
     expect(loop.gold).toBe(omens * 800 + divines * 800 + chaos * 160);
     expect(loop.goldUnknown).toEqual([]);
+    const exaltedProfit = (loop.earned - loop.spent) * 16;
+    expect(loop.perGold).toBeCloseTo((exaltedProfit / loop.gold) * 100_000);
   });
 
-  it("lists items whose gold fee is not known", () => {
+  it("ranks by profit for the gold and keeps to the gold limit", () => {
     const market = hour([
       ...FAIR,
+      // More profit, but 60 gold for every tenth of an Exalted Orb
       [EX, SPLINTER, 1_000_000, 100_000],
       [SIMULACRUM, DIV, 1000, 9000],
+      [CHAOS, OMEN, 50_000, 1000],
+      [OMEN, DIV, 1000, 2300],
     ]);
-    const [loop] = findLoops([market, market], OPTIONS);
-    expect(loop.goldUnknown).toEqual(["Simulacrum Splinter"]);
+    const hours = [market, market];
+    const [first] = findLoops(hours, { ...OPTIONS, rankBy: "gold" });
+    expect(first.steps[0].to).toBe("Omen of Whittling");
+    for (const loop of findLoops(hours, { ...OPTIONS, maxGold: 50_000 })) {
+      expect(loop.gold).toBeLessThanOrEqual(50_000);
+    }
   });
 
-  it("takes the way that costs less gold when the profit is close", () => {
+  it("ignores pairs that hardly anyone uses for an item", () => {
+    // Real prices: most Vaal Orbs go for 5.1 ex, but not the few in the last pair
     const market = hour([
       ...FAIR,
-      [EX, OMEN, 800_000, 1000],
-      [OMEN, DIV, 1000, 2400],
-      [OMEN, CHAOS, 1000, 59_000],
+      [VAAL, EX, 19_900, 103_000],
+      [VAAL, GREATER_JEWELLER, 192, 143],
+      [GREATER_JEWELLER, EX, 30_000, 60_000],
+      [PERFECT_AUG, EX, 1000, 78_000],
+      [VAAL, PERFECT_AUG, 350, 70],
     ]);
-    const loops = findLoops([market, market], OPTIONS);
-    expect(loops).toHaveLength(1);
-    // Fees for the last trade are the same, but 800 for a Divine Orb is less
-    // than 160 for each of 25 Chaos Orbs
-    expect(loops[0].steps[1].to).toBe("Divine Orb");
+    expect(findLoops([market, market], OPTIONS)).toEqual([]);
+  });
+
+  it("plans with the average of all hours when the newest is better", () => {
+    const fair = hour([
+      ...FAIR,
+      [CHAOS, OMEN, 50_000, 1000],
+      [OMEN, DIV, 1000, 2200],
+    ]);
+    const spike = hour([
+      ...FAIR,
+      [CHAOS, OMEN, 50_000, 1000],
+      [OMEN, DIV, 1000, 3000],
+    ]);
+    const [loop] = findLoops([spike, fair, fair, fair], OPTIONS);
+    expect(loop.margin).toBeCloseTo(0.2, 1);
+  });
+
+  it("ranks loops with an unknown gold fee last", () => {
+    const market = hour([
+      ...FAIR,
+      [CHAOS, OMEN, 50_000, 1000],
+      [OMEN, DIV, 1000, 2300],
+      [CHAOS, INFUSER, 50_000, 1000],
+      [INFUSER, DIV, 1000, 3000],
+    ]);
+    const loops = findLoops([market, market], { ...OPTIONS, rankBy: "gold" });
+    const last = loops[loops.length - 1];
+    expect(last.goldUnknown).toEqual(["Ancient Infuser"]);
+    expect(last.perGold).toBeUndefined();
   });
 });
