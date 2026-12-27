@@ -20,6 +20,7 @@ async function load(priceCheck: Partial<PriceCheckWidget>) {
         // Present, so that they aren't added from the (mocked) registry
         { wmType: "batch-price", wmFlags: [] },
         { wmType: "profit-craft", wmFlags: [] },
+        { wmType: "forge-bench", wmFlags: [] },
       ],
     }),
   );

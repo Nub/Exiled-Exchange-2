@@ -9,6 +9,7 @@ import type { ItemSearchWidget } from "./item-search/widget";
 import { registry as widgetRegistry } from "./overlay/widget-registry.js";
 import { LibraryWidget } from "./library/widget";
 import type { BatchPriceWidget } from "./batch-price/widget";
+import type { ForgeBenchWidget } from "./forge-bench/widget";
 import type { ProfitCraftWidget } from "./profit-craft/widget";
 
 const _config = shallowRef<Config | null>(null);
@@ -748,6 +749,18 @@ function upgradeConfig(_config: Config): Config {
     if ("applyHotkey" in added) {
       added.applyHotkey = unusedHotkey(added.applyHotkey);
     }
+    added.wmId = Math.max(0, ...config.widgets.map((_) => _.wmId)) + 1;
+    config.widgets.push(added);
+  }
+  if (!config.widgets.some((w) => w.wmType === "forge-bench")) {
+    const added = defaultConfig().widgets.find(
+      (w) => w.wmType === "forge-bench",
+    ) as ForgeBenchWidget;
+    // It was a part of the crafting guide
+    const { minMargin } = config.widgets.find(
+      (w) => w.wmType === "profit-craft",
+    ) as Partial<ForgeBenchWidget>;
+    added.minMargin = minMargin ?? added.minMargin;
     added.wmId = Math.max(0, ...config.widgets.map((_) => _.wmId)) + 1;
     config.widgets.push(added);
   }

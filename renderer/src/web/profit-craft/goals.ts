@@ -9,7 +9,7 @@ import {
   ElementTag,
   statDesirability,
 } from "@/web/price-check/auto-price/stat-desirability";
-import { cheapestRoute, PriceOf } from "./bench";
+import { cheapestRoute, PriceOf } from "../forge-bench/bench";
 import { essenceModsFor } from "./essence-mods";
 import { bonesFor, DESECRATED_LEVEL } from "./materials";
 import type { ModFamily, ModPool, ModTier, Side } from "./mod-pools";

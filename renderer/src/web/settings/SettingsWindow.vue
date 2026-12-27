@@ -143,6 +143,7 @@ import SettingsItemSearch from "../item-search/settings-item-search.vue";
 import SettingsLeveling from "../leveling/settings-leveling.vue";
 import SettingsLibrary from "../library/settings-library.vue";
 import SettingsBatchPrice from "../batch-price/settings-batch-price.vue";
+import SettingsForgeBench from "../forge-bench/settings-forge-bench.vue";
 import SettingsProfitCraft from "../profit-craft/settings-profit-craft.vue";
 import { disableWidget, enableWidget, findWidget } from "./utils";
 
@@ -357,6 +358,8 @@ function menuByType(type?: string) {
       return [[SettingsBatchPrice]];
     case "profit-craft":
       return [[SettingsProfitCraft]];
+    case "forge-bench":
+      return [[SettingsForgeBench]];
     default:
       return [
         [SettingsHotkeys, SettingsChat],
@@ -365,6 +368,7 @@ function menuByType(type?: string) {
           SettingsPricecheck,
           SettingsBatchPrice,
           SettingsProfitCraft,
+          SettingsForgeBench,
           SettingsMaps,
           SettingsItemcheck,
         ],

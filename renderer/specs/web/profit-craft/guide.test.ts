@@ -98,7 +98,7 @@ beforeEach(async () => {
         searchStatRange: 10,
         coreCurrency: "exalted",
       },
-      { wmType: "profit-craft", minMargin: 10 },
+      { wmType: "profit-craft" },
     ] as unknown as Widget[],
   });
   await init("en");

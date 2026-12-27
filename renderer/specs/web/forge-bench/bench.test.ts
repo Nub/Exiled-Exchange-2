@@ -6,7 +6,7 @@ import {
   cheapestRoute,
   findBenchCrafts,
   MarketPrice,
-} from "@/web/profit-craft/bench";
+} from "@/web/forge-bench/bench";
 
 const market =
   (prices: Record<string, number | MarketPrice>) => (name: string) => {

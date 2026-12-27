@@ -49,8 +49,10 @@ Anything that has no market price in your league is left out. Alloys, Fluxes, Bl
 
 ## Forgemaster's Bench
 
-Market prices are compared for every upgrade of three identical items into one of the next tier: Liquid Emotions, Essences and Runes up to Greater. Click a craft to see what to buy, how many times to forge and what to sell.
+A window of its own, open it with the <i>fire</i> icon in the overlay menu. It compares market prices for every upgrade of three identical items into one of the next tier: Liquid Emotions, Essences and Runes up to Greater. Click a craft to see what to buy, how many times to forge and what to sell.
 
+- The second line of each craft shows what to buy, how many, and the price of one that the cost is calculated from. For cheap items it also has the ratio, `0.133 ex (7.5 : 1)` means 7.5 items for one Exalted Orb.
+- These are Currency Exchange prices collected by poe.ninja, not read from the game. The top of the window tells when the app loaded them. Compare them with Ange's before you buy.
 - **Make** is how many you can craft without moving the market. `?` means that the item is rarely traded.
 - Crafts that earn less than 10% are hidden, this can be changed in the settings.
 - Recipes with a random result, such as Soul Cores and Catalysts, are not included.

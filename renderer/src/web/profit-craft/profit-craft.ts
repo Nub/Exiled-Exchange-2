@@ -1,7 +1,6 @@
-import { computed, shallowRef } from "vue";
+import { shallowRef } from "vue";
 import { createGlobalState } from "@vueuse/core";
 import { ItemRarity, parseClipboard, ParsedItem } from "@/parser";
-import { AppConfig } from "@/web/Config";
 import { useLeagues } from "@/web/background/Leagues";
 import { usePoeninja } from "@/web/background/Prices";
 import { itemName, waitForSpareRequests } from "@/web/batch-price/batch";
@@ -13,7 +12,7 @@ import {
   PriceQuote,
 } from "@/web/price-check/auto-price";
 import { ITEM_BY_REF } from "@/assets/data";
-import { findBenchCrafts, MarketPrice } from "./bench";
+import { marketPriceOf as priceOf } from "../forge-bench/exchange";
 import {
   affixesOf,
   chooseTarget,
@@ -34,7 +33,6 @@ import {
   NotCraftableReason,
   whyNotCraftable,
 } from "./target-item";
-import type { ProfitCraftWidget } from "./widget";
 
 /** In divines, for one click and for getting a new base */
 const EFFORT = { step: 0.005, base: 0.1 };
@@ -90,7 +88,7 @@ export interface ItemAdvice {
 }
 
 export const useProfitCraft = createGlobalState(() => {
-  const { findPriceByQuery, pricesUpdatedAt, queuePricesFetch } = usePoeninja();
+  const { queuePricesFetch } = usePoeninja();
   const advice = shallowRef<ItemAdvice | null>(null);
   let controller: AbortController | undefined;
   let isPicked = false;
@@ -99,23 +97,6 @@ export const useProfitCraft = createGlobalState(() => {
   const recipesChecked = shallowRef<number | null>(null);
   const recipesError = shallowRef<string>();
   const isSearching = shallowRef(false);
-
-  function priceOf(refName: string): MarketPrice | undefined {
-    const entry = findPriceByQuery({ ns: "ITEM", name: refName });
-    if (!entry) return undefined;
-    return {
-      value: entry.primaryValue,
-      volume:
-        "volumePrimaryValue" in entry ? entry.volumePrimaryValue : undefined,
-    };
-  }
-
-  const benchCrafts = computed(() => {
-    // The price database itself is not reactive
-    if (!pricesUpdatedAt.value) return [];
-    const { minMargin } = AppConfig<ProfitCraftWidget>("profit-craft")!;
-    return findBenchCrafts(priceOf, minMargin / 100);
-  });
 
   function stop() {
     controller?.abort();
@@ -544,8 +525,6 @@ export const useProfitCraft = createGlobalState(() => {
 
   return {
     advice,
-    benchCrafts,
-    pricesUpdatedAt,
     refreshPrices: queuePricesFetch,
     checkItem,
     planAnew,

@@ -30,6 +30,17 @@ vi.mock("@/web/overlay/widget-registry", () => ({
             wmType: "profit-craft",
             wmFlags: [],
             hotkey: "Ctrl + G",
+          }),
+        },
+      },
+      {
+        widget: {
+          type: "forge-bench",
+          instances: "single",
+          initInstance: () => ({
+            wmId: 0,
+            wmType: "forge-bench",
+            wmFlags: [],
             minMargin: 10,
           }),
         },
@@ -78,15 +89,28 @@ describe("batch price in saved config", () => {
     expect(batchPrice(again).length).toBe(1);
   });
 
-  it("comes together with profit crafting", async () => {
+  it("comes together with the crafting windows", async () => {
     const { widgets } = await load(saved("G", "F5"));
     expect(widgets.map((w) => [w.wmType, w.wmId])).toEqual([
       ["price-check", 7],
       ["batch-price", 8],
       ["profit-craft", 9],
+      ["forge-bench", 10],
     ]);
     expect(widgets[1]).toMatchObject({ hotkey: "Ctrl + B" });
     expect(widgets[2]).toMatchObject({ hotkey: null });
+  });
+
+  it("keeps the smallest profit when the bench gets its own window", async () => {
+    const config = JSON.parse(JSON.stringify(await load(saved("D", "F5"))));
+    config.widgets.pop();
+    expect(config.widgets.at(-1).wmType).toBe("profit-craft");
+    config.widgets.at(-1).minMargin = 25;
+    const { widgets } = await load(config);
+    expect(widgets.at(-1)).toMatchObject({
+      wmType: "forge-bench",
+      minMargin: 25,
+    });
   });
 
   it("doesn't take a hotkey that is already used", async () => {
