@@ -95,7 +95,7 @@ export default {
         wmTitle: "{icon=fa-hammer}",
         wmWants: "hide",
         wmZorder: null,
-        wmFlags: [],
+        wmFlags: ["invisible-on-blur"],
         anchor: {
           pos: "tl",
           x: 36,
@@ -131,6 +131,13 @@ const { benchCrafts, pricesUpdatedAt, refreshPrices, checkItem } =
   useProfitCraft();
 
 const selected = shallowRef<string | null>(null);
+
+// Over the game it's shown only from the hotkey until the overlay is closed.
+// Configs saved by older versions don't have the flag.
+function stayOverGame(state: boolean) {
+  wm.setFlag(props.config.wmId, "invisible-on-blur", !state);
+}
+watch(wm.active, () => stayOverGame(false), { immediate: true });
 
 watch(
   () => [props.config.wmWants, wm.active.value],
@@ -180,6 +187,7 @@ Host.onEvent("MAIN->CLIENT::item-text", (e) => {
   if (props.config.wmWants === "hide") {
     wm.show(props.config.wmId);
   }
+  if (!wm.active.value) stayOverGame(true);
   checkItem(e.clipboard);
 });
 </script>

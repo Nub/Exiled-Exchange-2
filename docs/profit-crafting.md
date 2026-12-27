@@ -17,7 +17,7 @@ Click a target to see its steps. Each one shows what to use, the chance that it 
 
 It plans for batches, so it doesn't try to save every item. When finishing one costs more than it adds to the price, the guide tells you to sell it or to drop it and take the next base. It also counts your time, about 0.005 divine per click and 0.1 divine per base, so it doesn't suggest hundreds of tries with the cheapest orbs. This time is not included in the costs you see.
 
-Press `Ctrl + G` on the item again after every step. The plan continues from what you got, without new trade searches. The next base of the same type follows the same plan. **New plan** forgets the target and starts from the item as it is.
+Press `Ctrl + G` on the item again after every step. The plan continues from what you got, without new trade searches. The next base of the same type follows the same plan. The guide stays over the game after `Ctrl + G`, and hides with the other windows when you close the overlay. **New plan** forgets the target and starts from the item as it is.
 
 ### Recipes to repeat
 
