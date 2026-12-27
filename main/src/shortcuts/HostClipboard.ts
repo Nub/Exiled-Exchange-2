@@ -82,6 +82,10 @@ export class HostClipboard {
     return await this.pollPromise;
   }
 
+  writeText(text: string) {
+    clipboard.writeText(text);
+  }
+
   // when `shouldRestore` is false, this function continues
   // to work as a throttler for callback
   restoreShortly(cb: (clipboard: Clipboard) => void) {

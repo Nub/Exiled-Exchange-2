@@ -73,6 +73,8 @@ export class Shortcuts {
     this.server.onEventAnyClient("CLIENT->MAIN::user-action", (e) => {
       if (e.action === "stash-search") {
         stashSearch(e.text, this.clipboard, this.overlay);
+      } else if (e.action === "copy-text") {
+        this.clipboard.writeText(e.text);
       }
     });
 

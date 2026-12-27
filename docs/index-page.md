@@ -2,6 +2,10 @@
 title: Index Page
 ---
 
+## B
+
+- [Batch Pricing](/batch-pricing)
+
 ## C
 
 - [Chat Commands](/chat-commands)
