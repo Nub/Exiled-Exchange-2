@@ -102,7 +102,7 @@ describe("useBatchPrice", () => {
   const donePricing = () =>
     vi.waitUntil(() => !batch.isPricing.value, { timeout: 4000 });
 
-  it("adds an item, and copies its price on the second key press", async () => {
+  it("adds an item, and chooses its price on the second key press", async () => {
     expect(batch.handleHover(RareItem.rawText).type).toBe("added");
     expect(batch.handleHover(RareItem.rawText).type).toBe("waiting");
     await donePricing();
@@ -112,14 +112,67 @@ describe("useBatchPrice", () => {
     expect(Host.sendEvent).not.toHaveBeenCalled();
 
     expect(batch.handleHover(RareItem.rawText)).toMatchObject({
-      type: "copied",
+      type: "selected",
       price: { amount: 5, currency: "exalted" },
     });
     expect(Host.sendEvent).toHaveBeenCalledExactlyOnceWith({
       name: "CLIENT->MAIN::user-action",
       payload: { action: "copy-text", text: "5" },
     });
-    expect(batch.rows[0].isCopied).toBe(true);
+  });
+
+  const userActions = (action: string) =>
+    vi
+      .mocked(Host.sendEvent)
+      .mock.calls.map(([e]) => e.payload)
+      .filter((payload) => (payload as { action: string }).action === action);
+
+  const priced = async (note: string) => {
+    batch.handleHover(`${RareItem.rawText}\n--------\nNote: ${note}\n`);
+    await donePricing();
+    return batch.rows[0];
+  };
+
+  it("shows the price from the item text, also when it changes", async () => {
+    const row = await priced("~b/o 10 divine");
+    expect(row.listing).toEqual({ price: { amount: 10, currency: "divine" } });
+    await priced("~price 7 exalted");
+    expect(batch.rows.length).toBe(1);
+    expect(row.listing!.price).toEqual({ amount: 7, currency: "exalted" });
+  });
+
+  it("enters the price once after a click on the item", async () => {
+    const row = await priced("~b/o 9 exalted");
+    batch.startReprice(row);
+    expect(userActions("stash-search")).toEqual([
+      { action: "stash-search", text: '"Oblivion Strike"' },
+    ]);
+    expect(userActions("type-price")).toEqual([]);
+
+    batch.applySelected();
+    batch.applySelected();
+    expect(userActions("type-price")).toEqual([
+      { action: "type-price", text: "5", confirm: true },
+    ]);
+    expect(batch.rows[0].isApplied).toBe(true);
+  });
+
+  it("doesn't confirm the price when currency has to be chosen", async () => {
+    batch.handleHover(RareItem.rawText);
+    await donePricing();
+    batch.startReprice(batch.rows[0]);
+    batch.applySelected();
+    expect(userActions("type-price")).toEqual([
+      { action: "type-price", text: "5", confirm: false },
+    ]);
+  });
+
+  it("only finds the item when its price is fine", async () => {
+    batch.startReprice(await priced("~b/o 5 exalted"));
+    expect(batch.notice.value?.type).toBe("keep");
+    batch.applySelected();
+    expect(userActions("stash-search").length).toBe(1);
+    expect(userActions("type-price")).toEqual([]);
   });
 
   it("doesn't copy anything when there is no price", async () => {
@@ -210,8 +263,8 @@ describe("useBatchPrice", () => {
       .replace("Evasion Rating: 637", "Evasion Rating: 637 (augmented)")
       .replace("+282(254-304) to Stun Threshold", "Something unknown");
     const result = batch.handleHover(inGame);
-    expect(result).toMatchObject({ type: "copied" });
+    expect(result).toMatchObject({ type: "keep" });
     expect(batch.rows.length).toBe(2);
-    expect(batch.rows.map((row) => row.isCopied)).toEqual([false, true]);
+    expect(result).toMatchObject({ row: { id: batch.rows[1].id } });
   });
 });

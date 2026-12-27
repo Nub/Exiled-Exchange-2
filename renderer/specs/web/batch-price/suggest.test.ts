@@ -64,7 +64,24 @@ describe("suggest", () => {
 
   it("lowers overpriced and raises underpriced recent listings", () => {
     expect(run([2, "divine"])).toBe("lower 1 divine");
-    expect(run([50, "exalted"])).toBe("raise 1 divine");
+    expect(run([50, "exalted"])).toBe("raise 100 exalted");
+  });
+
+  it("keeps the currency of the listing when rounding allows", () => {
+    expect(run([250, "exalted"])).toBe("lower 100 exalted");
+    // 0.8 divine
+    expect(run([3, "divine"], 9)).toBe("lower 80 exalted");
+  });
+
+  it("doesn't call an item slow when its age is unknown", () => {
+    const { action, isSlow } = suggest({
+      quote: quote(),
+      listing: { price: { amount: 110, currency: "exalted" } },
+      slowAfterDays: 3,
+      now: NOW,
+      toValue: ({ amount, currency }) => RATES[currency] * amount,
+    });
+    expect([action, isSlow]).toEqual(["keep", false]);
   });
 
   it("compares prices in the same currency without rates", () => {

@@ -1,5 +1,6 @@
 import { computed, markRaw, reactive, shallowRef } from "vue";
 import { createGlobalState } from "@vueuse/core";
+import type { IpcEvent } from "@ipc/types";
 import { CLIENT_STRINGS as _$ } from "@/assets/data";
 import { parseClipboard, ParsedItem } from "@/parser";
 import { AppConfig } from "@/web/Config";
@@ -13,7 +14,12 @@ import {
 } from "@/web/price-check/auto-price";
 import { RATE_LIMIT_RULES } from "@/web/price-check/trade/common";
 import { tradeItemToText } from "./item-text";
-import { fetchOwnListings, OwnListing, Price } from "./own-listings";
+import {
+  fetchOwnListings,
+  OwnListing,
+  parsePriceNote,
+  Price,
+} from "./own-listings";
 import { suggest, Suggestion } from "./suggest";
 import type { BatchPriceWidget } from "./widget";
 
@@ -22,17 +28,32 @@ export interface BatchRow {
   item: ParsedItem;
   name: string;
   key: string;
-  listing?: Pick<OwnListing, "price" | "indexed" | "stash">;
+  /** without `indexed` it is known only from the text of the item */
+  listing?: Partial<Pick<OwnListing, "price" | "indexed" | "stash">>;
   state: "queued" | "pricing" | "priced" | "failed";
   quote?: PriceQuote;
   error?: string;
-  isCopied: boolean;
+  /** new price was entered in the game */
+  isApplied: boolean;
 }
 
-export type HoverResult =
-  | { type: "added" | "waiting"; row: BatchRow }
-  | { type: "copied"; row: BatchRow; price: Price }
-  | { type: "no-price"; row: BatchRow }
+export interface Selected {
+  type: "selected";
+  row: BatchRow;
+  price: Price;
+  /**
+   * Currency in the price window can't be seen by the app. Unless it stays
+   * the same, player has to choose it and confirm the price.
+   */
+  confirm: boolean;
+}
+
+export type Notice =
+  | {
+      type: "added" | "waiting" | "no-price" | "keep" | "applied";
+      row: BatchRow;
+    }
+  | Selected
   | { type: "error"; message: string };
 
 // trade site is down or refuses requests, no point in sending more
@@ -47,7 +68,8 @@ export const useBatchPrice = createGlobalState(() => {
   const error = shallowRef<string | null>(null);
   /** set if trade site didn't return all listings */
   const notLoaded = shallowRef(0);
-  const lastHover = shallowRef<HoverResult | null>(null);
+  /** result of the last key press or click, shown over the game */
+  const notice = shallowRef<Notice | null>(null);
 
   let nextId = 1;
   let lastRatesFetch = 0;
@@ -62,7 +84,7 @@ export const useBatchPrice = createGlobalState(() => {
       key: itemKey(item),
       listing,
       state: "queued",
-      isCopied: false,
+      isApplied: false,
     });
     return rows[rows.length - 1];
   }
@@ -124,7 +146,7 @@ export const useBatchPrice = createGlobalState(() => {
     }
 
     // sold and removed listings disappear, items from stash stay
-    rows.push(...previous.filter((row) => !row.listing));
+    rows.push(...previous.filter((row) => !row.listing?.indexed));
     return skipped;
   }
 
@@ -188,12 +210,20 @@ export const useBatchPrice = createGlobalState(() => {
   function retry(row: BatchRow) {
     if (row.state === "pricing") return;
     row.state = "queued";
+    row.isApplied = false;
     startPricing();
   }
 
   function remove(row: BatchRow) {
     const idx = rows.findIndex((other) => other.id === row.id);
     if (idx !== -1) rows.splice(idx, 1);
+    if (
+      notice.value &&
+      "row" in notice.value &&
+      notice.value.row.id === row.id
+    ) {
+      notice.value = null;
+    }
   }
 
   function clear() {
@@ -201,7 +231,7 @@ export const useBatchPrice = createGlobalState(() => {
     rows.splice(0);
     error.value = null;
     notLoaded.value = 0;
-    lastHover.value = null;
+    notice.value = null;
   }
 
   function suggestionFor(row: BatchRow): Suggestion | undefined {
@@ -221,40 +251,80 @@ export const useBatchPrice = createGlobalState(() => {
 
   /**
    * One key press reads one item. New item is added to the list,
-   * and for the one with known price it's ready to be pasted in the game.
+   * and for the one with known price it's ready to be entered in the game.
    */
-  function handleHover(clipboard: string): HoverResult {
-    lastHover.value = _handleHover(clipboard);
-    return lastHover.value;
+  function handleHover(clipboard: string): Notice {
+    notice.value = _handleHover(clipboard);
+    return notice.value;
   }
 
-  function _handleHover(clipboard: string): HoverResult {
+  function _handleHover(clipboard: string): Notice {
     const parsed = parseClipboard(clipboard);
     if (parsed.isErr()) return { type: "error", message: parsed.error };
 
+    const price = parsePriceNote(parsed.value.note);
     const row = findRow(rows, parsed.value);
     if (!row) {
-      const added = addRow(parsed.value);
+      const added = addRow(parsed.value, price && { price });
       startPricing();
       return { type: "added", row: added };
     }
+    // could be changed since the listing was loaded
+    if (price) row.listing = { ...row.listing, price };
+
     if (row.state === "queued" || row.state === "pricing") {
       if (!isPricing.value) startPricing();
       return { type: "waiting", row };
     }
-
-    const price = suggestionFor(row)?.price;
-    if (!price) return { type: "no-price", row };
-    copyPrice(row, price);
-    return { type: "copied", row, price };
+    const result = selectPrice(row);
+    if (result.type === "selected") {
+      // can be pasted if there is no hotkey to enter it
+      sendUserAction({
+        action: "copy-text",
+        text: String(result.price.amount),
+      });
+    }
+    return result;
   }
 
-  function copyPrice(row: BatchRow, price: Price) {
-    Host.sendEvent({
-      name: "CLIENT->MAIN::user-action",
-      payload: { action: "copy-text", text: String(price.amount) },
+  function selectPrice(row: BatchRow): Notice {
+    const suggestion = suggestionFor(row);
+    if (!suggestion?.price) return { type: "no-price", row };
+    const { action, price } = suggestion;
+    if (action === "keep") return { type: "keep", row };
+    return {
+      type: "selected",
+      row,
+      price,
+      confirm:
+        action !== "manual" && price.currency === row.listing?.price?.currency,
+    };
+  }
+
+  /** Click on the item in the list, its price window is opened by the player */
+  function startReprice(row: BatchRow) {
+    notice.value = selectPrice(row);
+    sendUserAction({
+      action: "stash-search",
+      text: `"${row.name.split(", ")[0]}"`,
     });
-    row.isCopied = true;
+  }
+
+  /** One key press enters one price, and only once */
+  function applySelected() {
+    if (notice.value?.type !== "selected") return;
+    const { row, price, confirm } = notice.value;
+    sendUserAction({
+      action: "type-price",
+      text: String(price.amount),
+      confirm,
+    });
+    row.isApplied = true;
+    notice.value = { type: "applied", row };
+  }
+
+  function dismissNotice() {
+    notice.value = null;
   }
 
   return {
@@ -263,7 +333,7 @@ export const useBatchPrice = createGlobalState(() => {
     isPricing,
     error,
     notLoaded,
-    lastHover,
+    notice,
     pricedCount: computed(
       () =>
         rows.filter((row) => row.state === "priced" || row.state === "failed")
@@ -277,8 +347,17 @@ export const useBatchPrice = createGlobalState(() => {
     clear,
     suggestionFor,
     handleHover,
+    startReprice,
+    applySelected,
+    dismissNotice,
   };
 });
+
+function sendUserAction(
+  payload: Extract<IpcEvent, { name: "CLIENT->MAIN::user-action" }>["payload"],
+) {
+  Host.sendEvent({ name: "CLIENT->MAIN::user-action", payload });
+}
 
 /** Leave some requests, so usual price check works while the list is priced */
 function hasSpareRequests() {

@@ -16,6 +16,12 @@ export interface Price {
   currency: string;
 }
 
+/** Price that seller has set, as shown in the item text: `~b/o 10 divine` */
+export function parsePriceNote(note?: string): Price | undefined {
+  const match = note?.trim().match(/^~(?:b\/o|price) (\d+(?:\.\d+)?) (\S+)$/);
+  return match ? { amount: Number(match[1]), currency: match[2] } : undefined;
+}
+
 export interface OwnListing {
   id: string;
   item: TradeItem;
@@ -138,7 +144,7 @@ async function fetchListings(
       indexed: listing.indexed,
       price: listing.price
         ? { amount: listing.price.amount, currency: listing.price.currency }
-        : undefined,
+        : parsePriceNote(item.note),
       stash: listing.stash,
     }));
 }

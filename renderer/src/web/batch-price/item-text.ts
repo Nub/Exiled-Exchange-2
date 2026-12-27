@@ -23,6 +23,7 @@ interface TradeItemMod {
 export interface TradeItem {
   name: string;
   typeLine: string;
+  note?: string;
   rarity?: string;
   frameType?: number;
   ilvl?: number;

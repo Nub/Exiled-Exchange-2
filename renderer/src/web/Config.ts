@@ -732,20 +732,30 @@ function upgradeConfig(_config: Config): Config {
 
   // Not a new `configVersion`, because next one from upstream
   // would have the same number and would be skipped.
-  for (const wmType of ["batch-price", "profit-craft"]) {
-    if (config.widgets.some((w) => w.wmType === wmType)) continue;
-    const added = defaultConfig().widgets.find((w) => w.wmType === wmType) as
-      BatchPriceWidget | ProfitCraftWidget;
-    // using the same hotkey twice disables both
+  // using the same hotkey twice disables both
+  const unusedHotkey = (hotkey: string | null) => {
     const usedKeys = JSON.stringify([
       config,
       `${priceCheck.hotkeyHold} + ${priceCheck.hotkey}`,
     ]);
-    if (usedKeys.includes(`"${added.hotkey}"`)) {
-      added.hotkey = null;
+    return usedKeys.includes(`"${hotkey}"`) ? null : hotkey;
+  };
+  for (const wmType of ["batch-price", "profit-craft"]) {
+    if (config.widgets.some((w) => w.wmType === wmType)) continue;
+    const added = defaultConfig().widgets.find((w) => w.wmType === wmType) as
+      BatchPriceWidget | ProfitCraftWidget;
+    added.hotkey = unusedHotkey(added.hotkey);
+    if ("applyHotkey" in added) {
+      added.applyHotkey = unusedHotkey(added.applyHotkey);
     }
     added.wmId = Math.max(0, ...config.widgets.map((_) => _.wmId)) + 1;
     config.widgets.push(added);
+  }
+  const batchPrice = config.widgets.find(
+    (w) => w.wmType === "batch-price",
+  ) as BatchPriceWidget;
+  if (batchPrice.applyHotkey === undefined) {
+    batchPrice.applyHotkey = unusedHotkey("F3");
   }
 
   /* eslint-enable */
@@ -833,6 +843,12 @@ function getConfigForHost(): HostConfig {
       shortcut: batchPrice.hotkey,
       keepModKeys: true,
       action: { type: "copy-item", target: "batch-price" },
+    });
+  }
+  if (batchPrice.applyHotkey) {
+    actions.push({
+      shortcut: batchPrice.applyHotkey,
+      action: { type: "trigger-event", target: "batch-price-apply" },
     });
   }
 

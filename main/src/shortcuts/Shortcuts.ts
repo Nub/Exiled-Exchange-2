@@ -9,7 +9,7 @@ import {
   unregisterShortcut,
   unregisterShortcuts,
 } from "../platform";
-import { typeInChat, stashSearch } from "./text-box";
+import { typeInChat, typePrice, stashSearch } from "./text-box";
 import { WidgetAreaTracker } from "../windowing/WidgetAreaTracker";
 import { HostClipboard } from "./HostClipboard";
 import { OcrWorker } from "../vision/link-main";
@@ -80,6 +80,8 @@ export class Shortcuts {
         stashSearch(e.text, this.clipboard, this.overlay);
       } else if (e.action === "copy-text") {
         this.clipboard.writeText(e.text);
+      } else if (e.action === "type-price") {
+        typePrice(e.text, e.confirm, this.clipboard, this.overlay);
       }
     });
 

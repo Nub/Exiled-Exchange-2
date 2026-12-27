@@ -16,6 +16,7 @@ vi.mock("@/web/overlay/widget-registry", () => ({
             wmType: "batch-price",
             wmFlags: [],
             hotkey: "Ctrl + B",
+            applyHotkey: "F3",
             slowAfterDays: 3,
           }),
         },
@@ -91,5 +92,18 @@ describe("batch price in saved config", () => {
   it("doesn't take a hotkey that is already used", async () => {
     expect(batchPrice(await load(saved("B", null)))[0].hotkey).toBeNull();
     expect(batchPrice(await load(saved("D", "Ctrl + B")))[0].hotkey).toBeNull();
+    expect(batchPrice(await load(saved("D", "F3")))[0].applyHotkey).toBeNull();
+  });
+
+  it("gets a hotkey for entering the price", async () => {
+    const older = async (commandKey: string) => {
+      const config = JSON.parse(
+        JSON.stringify(await load(saved("D", commandKey))),
+      ) as Config;
+      delete (batchPrice(config)[0] as Partial<BatchPriceWidget>).applyHotkey;
+      return batchPrice(await load(config))[0].applyHotkey;
+    };
+    expect(await older("F5")).toBe("F3");
+    expect(await older("F3")).toBeNull();
   });
 });

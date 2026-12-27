@@ -9,6 +9,15 @@
     </div>
     <div>
       <div class="flex">
+        <label class="flex-1">{{ t(":apply_hotkey") }}</label>
+        <hotkey-input v-model="applyHotkey" class="w-48" />
+      </div>
+      <div class="mt-1 text-sm text-gray-500">
+        {{ t(":apply_hotkey_help") }}
+      </div>
+    </div>
+    <div>
+      <div class="flex">
         <label class="flex-1">{{ t(":account_name") }}</label>
         <input
           v-model.trim="accountName"
@@ -55,6 +64,7 @@ export default defineComponent({
     return {
       t,
       hotkey: configModelValue(() => widget.value, "hotkey"),
+      applyHotkey: configModelValue(() => widget.value, "applyHotkey"),
       accountName: configModelValue(() => props.config, "accountName"),
       slowAfterDays: computed<number>({
         get: () => widget.value.slowAfterDays,

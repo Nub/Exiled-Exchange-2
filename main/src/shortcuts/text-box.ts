@@ -71,3 +71,23 @@ export function stashSearch(
     uIOhook.keyTap(Key.Enter);
   });
 }
+
+/** Price window is already opened by the player, and has the amount focused */
+export function typePrice(
+  amount: string,
+  confirm: boolean,
+  clipboard: HostClipboard,
+  overlay: OverlayWindow,
+) {
+  clipboard.restoreShortly((clipboard) => {
+    const modifiers = [process.platform === "darwin" ? Key.Meta : Key.Ctrl];
+
+    overlay.assertGameActive();
+    clipboard.writeText(amount);
+    uIOhook.keyTap(Key.A, modifiers);
+    uIOhook.keyTap(Key.V, modifiers);
+    if (confirm) {
+      uIOhook.keyTap(Key.Enter);
+    }
+  });
+}
