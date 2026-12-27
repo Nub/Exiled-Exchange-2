@@ -9,28 +9,41 @@ Plans how to turn an item into something that sells for more than it costs to ma
 Hover over a normal, magic or rare item and press `Ctrl + G`. The guide:
 
 1. reads which modifiers are worth keeping and which slots are free,
-2. picks up to three targets, from modest to ambitious, that fit what the item already has,
-3. finds the cheapest way to each of them, and searches the trade site for the price of the finished item.
+2. picks two targets that fit what the item already has: a cheap one, and a high end one with six modifiers of the two best tiers,
+3. searches the trade site for the prices of the finished item and of those that turn out worse,
+4. finds the steps that earn the most per item when you craft many of them.
 
 Click a target to see its steps. Each one shows what to use, the chance that it works, what to do if it doesn't, and the risk of losing a modifier you want.
 
-Press `Ctrl + G` on the item again after every step. The plan continues from what you got, without new trade searches. **New plan** forgets the target and starts from the item as it is.
+It plans for batches, so it doesn't try to save every item. When finishing one costs more than it adds to the price, the guide tells you to sell it or to drop it and take the next base. It also counts your time, about 0.005 divine per click and 0.1 divine per base, so it doesn't suggest hundreds of tries with the cheapest orbs. This time is not included in the costs you see.
+
+Press `Ctrl + G` on the item again after every step. The plan continues from what you got, without new trade searches. The next base of the same type follows the same plan. **New plan** forgets the target and starts from the item as it is.
+
+### Recipes to repeat
+
+**Find recipes** checks 32 white bases at item level 82 and lists those that earn a profit, the best first. The trade site limits searches, so it takes a while, and you can play in the meantime. The list is kept until the next search.
+
+Click a recipe to use it, then press `Ctrl + G` on every base you craft. **Batch of 10** is how often ten bases together end with a profit.
+
+Bows, maces and other martial weapons are not checked, because the app doesn't know the damage of their bases. The guide works when you hover over one.
 
 ### What it can use
 
 - Orbs of Transmutation, Augmentation, Alchemy, Annulment, Regal, Exalted and Chaos Orbs with their Greater and Perfect versions
 - Greater and Perfect Essences, Essence of Hysteria
 - Omens of Exaltation, Greater and Catalysing Exaltation (with catalysts), Annulment, Erasure, Whittling, Crystallisation, Necromancy, Light, Abyssal Echoes, and of the three liches
-- Desecration with Preserved bones
+- Desecration with Preserved and Ancient bones, for both desecrated and usual modifiers
 - Fracturing Orbs
 - Reforging with Forgemarks
 
-Anything that has no market price in your league is left out. Alloys, Fluxes, Bloodvials, Ancient bones, Hinekora's Lock and corruption are not planned, because their results or odds are not known well enough.
+Anything that has no market price in your league is left out. Alloys, Fluxes, Bloodvials, Hinekora's Lock and corruption are not planned, because their results or odds are not known well enough.
 
 ### How far to trust it
 
 - The game doesn't publish the odds. They come from weights estimated by the community (Craft of Exile), so treat the cost as a rough average.
-- **Set aside** is what four out of five crafts stay below. One in five costs more.
+- **Set aside** is what four out of five batches stay below, together with the price of the bases.
+- At the Well of Souls, one of three options is assumed to be a desecrated modifier, and the other two usual ones.
+- Unfinished items with a mix of modifiers that wasn't searched for are priced by the closest one, at a discount.
 - The price of the finished item comes from asking prices of similar items. Check by hand when it's shown in orange.
 - Jewels, flasks, charms and tablets are not covered.
 

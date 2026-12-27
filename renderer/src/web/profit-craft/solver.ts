@@ -2,7 +2,7 @@ import {
   ALCHEMY,
   ANNULMENT,
   AUGMENTATION,
-  boneFor,
+  bonesFor,
   CATALYST_BOOST,
   CATALYST_COUNT,
   CATALYSTS,
@@ -20,6 +20,7 @@ import {
   TRANSMUTATION,
 } from "./materials";
 import type { ItemCategory } from "@/parser/meta";
+import { bestForBatch } from "./batch-policy";
 import type { Lich, ModFamily, ModPool, Side } from "./mod-pools";
 
 /**
@@ -110,6 +111,8 @@ export interface CraftState {
   crafted: boolean;
   /** Side of a desecrated modifier that is not wanted */
   badDesecrated?: Side;
+  /** One of the goals that orbs can reach was reached by desecration */
+  goodDesecrated?: boolean;
 }
 
 export interface CraftProblem {
@@ -127,20 +130,35 @@ export interface CraftProblem {
   /** In any currency, as long as it is the same everywhere */
   priceOf: (name: string) => number | undefined;
   basePrice: number;
+  /**
+   * What the time of the player is worth. Without it, clicking through hundreds
+   * of bases with the cheapest orbs looks better than using good ones on a few.
+   * It affects only decisions, and is not included in the reported cost.
+   */
+  effort?: { step: number; base: number };
+  /**
+   * Price of the item for each set of reached goals, index is `hits`. With it
+   * the solution earns the most per base when a whole batch is crafted. Without
+   * it all the goals are reached at the lowest cost, however many bases it takes.
+   */
+  sales?: number[];
+  /** What the item can be sold for as it is now */
+  startValue?: number;
 }
 
 export interface CraftStatistics {
-  /** Of every run, the lowest first */
-  costs: number[];
+  /** What was spent and what the item was sold for in every run */
+  runs: Array<{ cost: number; revenue: number; hits: number }>;
   /** Average use of materials */
   materials: Material[];
   /** Average number of new bases */
   bases: number;
 }
 
-interface Move {
+export interface Move {
   action: CraftAction;
   cost: number;
+  effort: number;
   chances: number[];
   next: number[];
 }
@@ -151,15 +169,24 @@ export interface Outcome {
 }
 
 export interface CraftSolution {
-  /** Average cost to finish the item, starting with this state */
+  /**
+   * Average cost with effort to finish the item, starting with this state.
+   * In a batch it's negative, the less it is the more this state is worth.
+   */
   costFrom(state: CraftState): number;
+  /** Average amount that is actually spent */
+  cost: number;
+  /** Average price of the result, only for a batch */
+  revenue?: number;
+  /** Every craft is worse than selling the item as it is, only for a batch */
+  isLoss: boolean;
   /** Undefined if the item is finished */
   best(
     state: CraftState,
   ): { action: CraftAction; cost: number; outcomes: Outcome[] } | undefined;
   /** Follows the best actions from the start until the item is finished */
   simulate(runs: number, random?: () => number): CraftStatistics;
-  /** Cost with the best action other than starting over */
+  /** Same as `cost`, but with the best action other than starting over */
   costToContinue: number;
   states: number;
 }
@@ -176,7 +203,13 @@ type Chances = Map<number, number>;
 
 // #region State as a number, to have it as a key
 function encode(s: CraftState): number {
-  const des = !s.badDesecrated ? 0 : s.badDesecrated === "prefix" ? 1 : 2;
+  const des = s.goodDesecrated
+    ? 3
+    : !s.badDesecrated
+      ? 0
+      : s.badDesecrated === "prefix"
+        ? 1
+        : 2;
   return (
     s.rarity |
     (s.hits << 2) |
@@ -199,13 +232,14 @@ function decode(key: number): CraftState {
     junk: { prefix: (key >> 14) & 3, suffix: (key >> 16) & 3 },
     lockedJunk: { prefix: (key >> 18) & 3, suffix: (key >> 20) & 3 },
     crafted: ((key >> 22) & 1) === 1,
-    badDesecrated: des === 0 ? undefined : SIDES[des - 1],
+    badDesecrated: SIDES[des - 1],
+    goodDesecrated: des === 3,
   };
 }
 // #endregion
 
 export function solve(problem: CraftProblem): CraftSolution {
-  const { goals, pool, itemLevel, category, basePrice } = problem;
+  const { goals, pool, itemLevel, category, basePrice, sales } = problem;
   const capacity: Record<Side, number> = {
     prefix: pool.maxPrefixes,
     suffix: pool.maxSuffixes,
@@ -224,6 +258,7 @@ export function solve(problem: CraftProblem): CraftSolution {
     s.locked !== 0 || s.lockedJunk.prefix + s.lockedJunk.suffix > 0;
   const hasDesecrated = (s: CraftState) =>
     s.badDesecrated != null ||
+    s.goodDesecrated === true ||
     goals.some(
       ({ source }, idx) => source === "desecrated" && has(s.hits, idx),
     );
@@ -403,7 +438,14 @@ export function solve(problem: CraftProblem): CraftSolution {
     for (const side of sides) {
       for (const [idx, goal] of goals.entries()) {
         if (goal.side === side && has(s.hits & ~s.locked, idx)) {
-          removed.push(changed(s, { hits: s.hits & ~(1 << idx) }));
+          const hits = s.hits & ~(1 << idx);
+          // It's not known which of them it is, but the last one is gone
+          const isLeft = goals.some(
+            ({ source }, i) => source === "pool" && has(hits & ~s.locked, i),
+          );
+          removed.push(
+            changed(s, { hits, goodDesecrated: s.goodDesecrated && isLeft }),
+          );
         }
       }
       const loose = s.junk[side] - s.lockedJunk[side];
@@ -445,32 +487,61 @@ export function solve(problem: CraftProblem): CraftSolution {
     );
   }
 
-  /** Chance that one of the revealed modifiers is wanted */
-  function revealChance(goal: CraftGoal, lich?: Lich): number {
-    const options = pool.families.filter(
-      (family) => family.lich && family.side === goal.side,
+  /** The player picks one of the modifiers revealed at the Well of Souls */
+  function reveal(
+    s: CraftState,
+    side: Side,
+    minLevel: number,
+    lich: Lich | undefined,
+    echoes: boolean,
+  ): Chances {
+    const special = pool.families.filter(
+      (family) =>
+        family.lich && family.side === side && (!lich || family.lich === lich),
     );
-    const wanted = goal.families.length;
-    const missAll = (total: number, picks: number) => {
-      let miss = 1;
-      for (let i = 0; i < picks; ++i) {
-        miss *= Math.max(0, total - wanted - i) / Math.max(1, total - i);
+    const weights = weightsFor(minLevel);
+    let regular = weights.total[side];
+    for (const [idx, goal] of goals.entries()) {
+      if (goal.side === side && has(s.hits, idx)) {
+        regular -= weights.family[idx] / goal.families.length;
       }
-      return miss;
-    };
-    if (!lich) return 1 - missAll(options.length, REVEAL_OPTIONS);
+    }
 
-    // The omen decides only one of the options
-    const ofLich = options.filter((family) => family.lich === lich).length;
-    const wantedOfLich = goal.families.filter(
-      (family) => family.lich === lich,
-    ).length;
-    if (!ofLich) return 0;
-    return (
-      1 -
-      (1 - wantedOfLich / ofLich) *
-        missAll(options.length - 1, REVEAL_OPTIONS - 1)
-    );
+    const options: Array<{ idx: number; chance: number }> = [];
+    const seen = new Set<string>();
+    for (const [idx, goal] of goals.entries()) {
+      if (goal.side !== side || has(s.hits, idx)) continue;
+      if (goal.shared && seen.has(goal.shared)) continue;
+      if (goal.shared) seen.add(goal.shared);
+
+      let miss = 1;
+      if (goal.source === "desecrated" && special.length) {
+        const wanted = special.filter((f) => goal.families.includes(f)).length;
+        miss = (1 - wanted / special.length) ** REVEAL_OPTIONS.desecrated;
+      } else if (goal.source === "pool" && regular > 0) {
+        const share = (weights.hit[idx] * shareOf(s, idx)) / regular;
+        miss = Math.max(0, 1 - share) ** REVEAL_OPTIONS.regular;
+      }
+      if (echoes) miss **= 2;
+      options.push({ idx, chance: 1 - miss });
+    }
+    // The rarest one is the hardest to get in another way
+    options.sort((a, b) => a.chance - b.chance);
+
+    const out: Chances = new Map();
+    let left = 1;
+    for (const { idx, chance } of options) {
+      const next = changed(s, {
+        hits: s.hits | (1 << idx),
+        goodDesecrated: goals[idx].source === "pool",
+      });
+      addTo(out, next, left * chance);
+      left *= 1 - chance;
+    }
+    const miss = changed(s, { badDesecrated: side });
+    miss.junk[side] += 1;
+    addTo(out, miss, left);
+    return out;
   }
 
   /** How likely a random modifier has a lower level than any of the wanted */
@@ -590,6 +661,8 @@ export function solve(problem: CraftProblem): CraftSolution {
           withGoal(rare, idx, true),
         ];
       }
+      // Clears the slot for another Orb of Augmentation
+      yield [{ kind: "annul", materials: [one(ANNULMENT)] }, remove(s)];
       return;
     }
 
@@ -614,12 +687,16 @@ export function solve(problem: CraftProblem): CraftSolution {
             draw(added, orb.minLevel, sides),
           ];
         }
-        if (!takesCatalysts(category)) continue;
+        // Catalysts cost much more than a better orb or an omen
+        const isPrecise = orb.minLevel > 0 && (side || slots < 2);
+        if (!takesCatalysts(category) || !isPrecise) continue;
         for (const { name, tags } of CATALYSTS) {
           const isUseful = goals.some(
-            ({ families, source }, idx) =>
+            ({ families, source, side }, idx) =>
               source === "pool" &&
               !has(s.hits, idx) &&
+              open(s, side) > 0 &&
+              sides.includes(side) &&
               families.some((f) => f.tags?.some((tag) => tags.includes(tag))),
           );
           if (!isUseful) continue;
@@ -640,32 +717,35 @@ export function solve(problem: CraftProblem): CraftSolution {
     }
 
     if (!hasDesecrated(s) && itemLevel >= DESECRATED_LEVEL) {
-      for (const [idx, goal] of goals.entries()) {
-        if (goal.source !== "desecrated" || open(s, goal.side) < 1) continue;
+      for (const side of SIDES) {
+        if ((goalsOf[side] & ~s.hits) === 0) continue;
+        // A random modifier is replaced if there is no slot for it
+        const before = open(s, side) > 0 ? now : remove(s, [side]);
+        if (!before) continue;
+        const otherSide = side === "prefix" ? "suffix" : "prefix";
+        const isAnySide = open(s, side) < 1 || open(s, otherSide) > 0;
         const liches = hasLichOmens(category)
-          ? new Set(goal.families.map(({ lich }) => lich))
+          ? new Set(
+              goals
+                .filter((goal, idx) => goal.side === side && !has(s.hits, idx))
+                .filter((goal) => goal.source === "desecrated")
+                .flatMap(({ families }) => families.map(({ lich }) => lich)),
+            )
           : [];
-        for (const lich of [undefined, ...liches]) {
-          for (const echoes of [false, true]) {
-            let chance = revealChance(goal, lich);
-            if (echoes) chance = 1 - (1 - chance) ** 2;
-            const materials = [one(boneFor(category))];
-            const otherSide = goal.side === "prefix" ? "suffix" : "prefix";
-            if (open(s, otherSide) > 0) {
-              materials.push(one(OMEN.necromancy[goal.side]));
+        for (const bone of bonesFor(category)) {
+          for (const lich of [undefined, ...liches]) {
+            for (const echoes of [false, true]) {
+              const materials = [one(bone.name)];
+              if (isAnySide) materials.push(one(OMEN.necromancy[side]));
+              if (lich) materials.push(one(LICH_OMENS[lich]));
+              if (echoes) materials.push(one(OMEN.echoes));
+              yield [
+                { kind: "desecrate", side, materials },
+                chain(before, (next) =>
+                  reveal(next, side, bone.minLevel, lich, echoes),
+                ),
+              ];
             }
-            if (lich) materials.push(one(LICH_OMENS[lich]));
-            if (echoes) materials.push(one(OMEN.echoes));
-
-            const miss = changed(s, { badDesecrated: goal.side });
-            miss.junk[goal.side] += 1;
-            const out: Chances = new Map();
-            addTo(out, changed(s, { hits: s.hits | (1 << idx) }), chance);
-            addTo(out, miss, 1 - chance);
-            yield [
-              { kind: "desecrate", side: goal.side, goal: idx, materials },
-              out,
-            ];
           }
         }
       }
@@ -751,7 +831,10 @@ export function solve(problem: CraftProblem): CraftSolution {
     const looseJunk = { ...s.junk };
     if (s.badDesecrated) looseJunk[s.badDesecrated] -= 1;
     const fracturable =
-      bitCount(s.hits & ~desecratedHits) + looseJunk.prefix + looseJunk.suffix;
+      bitCount(s.hits & ~desecratedHits) +
+      looseJunk.prefix +
+      looseJunk.suffix -
+      Number(s.goodDesecrated === true);
     if (fracturable >= 4) {
       const out: Chances = new Map();
       for (const idx of goals.keys()) {
@@ -832,23 +915,119 @@ export function solve(problem: CraftProblem): CraftSolution {
 
   // A copy, because equal goals are sorted
   const startIdx = visit(toKey(changed(problem.start, {})));
-  const emptyIdx = visit(encode(emptyState()));
+  const emptyIdx = sales ? -1 : visit(encode(emptyState()));
   for (let i = 0; i < keys.length; ++i) {
     const state = decode(keys[i]);
     moves[i] = [];
     if (isDone(state)) continue;
     for (const [action, chances] of movesFrom(state, i === startIdx)) {
-      if (!chances) continue;
+      // The next base of a batch is not a part of this one
+      if (!chances || (sales && action.restart)) continue;
       const cost = costOf(action);
       if (cost == null) continue;
       if (keys.length > MAX_STATES) throw new Error("Too many ways to craft");
       const next = Array.from(chances.keys(), visit);
       // Nothing changes
       if (next.length === 1 && next[0] === i) continue;
-      moves[i].push({ action, cost, chances: [...chances.values()], next });
+      const effort = problem.effort?.[action.restart ? "base" : "step"] ?? 0;
+      moves[i].push({
+        action,
+        cost,
+        effort,
+        chances: [...chances.values()],
+        next,
+      });
     }
   }
   // #endregion
+
+  const find = (state: CraftState) => indexOf.get(toKey(changed(state, {})));
+
+  function simulateWith(
+    policy: Array<Move | undefined>,
+    runs: number,
+    random: () => number,
+  ): CraftStatistics {
+    const uses = new Map<CraftAction, number>();
+    const results = Array.from({ length: runs }, () => {
+      let cost = 0;
+      let at = startIdx;
+      for (let step = 0; step < MAX_STEPS && policy[at]; ++step) {
+        const { action, chances, next, cost: price } = policy[at]!;
+        cost += price;
+        uses.set(action, (uses.get(action) ?? 0) + 1);
+        let roll = random();
+        let picked = 0;
+        while (picked < next.length - 1 && roll >= chances[picked]) {
+          roll -= chances[picked++];
+        }
+        at = next[picked];
+      }
+      const { hits } = decode(keys[at]);
+      return { cost, revenue: sales?.[hits] ?? 0, hits };
+    });
+
+    const materials = new Map<string, number>();
+    let bases = 0;
+    for (const [action, count] of uses) {
+      if (action.restart) bases += count / runs;
+      for (const material of action.materials) {
+        materials.set(
+          material.name,
+          (materials.get(material.name) ?? 0) + (material.count * count) / runs,
+        );
+      }
+    }
+    return {
+      runs: results,
+      materials: Array.from(materials, ([name, count]) => ({ name, count })),
+      bases,
+    };
+  }
+
+  function bestWith(
+    policy: Array<Move | undefined>,
+    state: CraftState,
+  ): ReturnType<CraftSolution["best"]> {
+    const idx = find(state);
+    const move = idx == null ? undefined : policy[idx];
+    if (!move) return undefined;
+    return {
+      action: move.action,
+      cost: move.cost,
+      outcomes: move.next.map((next, i) => ({
+        chance: move.chances[i],
+        state: decode(keys[next]),
+      })),
+    };
+  }
+
+  if (sales) {
+    const { policy, value, spent, revenue, isLoss } = bestForBatch(
+      moves,
+      keys.map((key, idx) =>
+        Math.max(
+          sales[decode(key).hits],
+          idx === startIdx ? (problem.startValue ?? 0) : 0,
+        ),
+      ),
+      startIdx,
+    );
+    return {
+      states: keys.length,
+      cost: spent,
+      revenue,
+      isLoss,
+      costToContinue: spent,
+      costFrom(state) {
+        const idx = find(state);
+        return idx == null ? Infinity : -value[idx];
+      },
+      best: (state) => bestWith(policy, state),
+      simulate: (runs, random = Math.random) =>
+        simulateWith(policy, runs, random),
+    };
+  }
 
   // #region Leave only what can't end up with an item impossible to finish
   let canFinish = new Set(keys.keys());
@@ -882,10 +1061,13 @@ export function solve(problem: CraftProblem): CraftSolution {
   const restarts = new Float64Array(keys.length);
   const policy: Array<Move | undefined> = new Array(keys.length);
   let fromEmpty = 0;
+  let withEffort = true;
+  const priceOfMove = ({ cost, effort }: Move) =>
+    withEffort ? cost + effort : cost;
 
   const expected = (move: Move, self: number) => {
-    if (move.action.restart) return move.cost + fromEmpty;
-    let sum = move.cost;
+    if (move.action.restart) return priceOfMove(move) + fromEmpty;
+    let sum = priceOfMove(move);
     let stays = 0;
     for (let i = 0; i < move.next.length; ++i) {
       const next = move.next[i];
@@ -896,7 +1078,7 @@ export function solve(problem: CraftProblem): CraftSolution {
     return stays < 1 ? sum / (1 - stays) : Infinity;
   };
   const settle = (move: Move, self: number): number => {
-    let sum = move.cost;
+    let sum = priceOfMove(move);
     let again = 0;
     let stays = 0;
     if (move.action.restart) {
@@ -914,9 +1096,24 @@ export function solve(problem: CraftProblem): CraftSolution {
     }
     sum /= 1 - stays;
     again /= 1 - stays;
-    const change = Math.abs(sum - spent[self]) / sum;
+    const change = Math.abs(sum - spent[self]) / (sum || 1);
     spent[self] = sum;
     restarts[self] = Math.min(1, again);
+    return change;
+  };
+
+  /** Cost of every state when the current policy is followed */
+  const evaluate = () => {
+    let change = 1;
+    for (let sweep = 0; sweep < MAX_SWEEPS && change > TOLERANCE; ++sweep) {
+      change = 0;
+      for (let i = keys.length - 1; i >= 0; --i) {
+        const move = policy[i];
+        if (move) change = Math.max(change, settle(move, i));
+      }
+    }
+    // Huge if every attempt ends with a new base, so next round avoids that
+    fromEmpty = spent[emptyIdx] / Math.max(1e-9, 1 - restarts[emptyIdx]);
     return change;
   };
 
@@ -934,88 +1131,40 @@ export function solve(problem: CraftProblem): CraftSolution {
       }
       if (policy[i] !== current) isStable = false;
     }
-    let change = 1;
-    for (let sweep = 0; sweep < MAX_SWEEPS && change > TOLERANCE; ++sweep) {
-      change = 0;
-      for (let i = keys.length - 1; i >= 0; --i) {
-        const move = policy[i];
-        if (move) change = Math.max(change, settle(move, i));
-      }
-    }
-    // Huge if every attempt ends with a new base, so next round avoids that
-    fromEmpty = spent[emptyIdx] / Math.max(1e-9, 1 - restarts[emptyIdx]);
+    const change = evaluate();
     if (isStable && change <= TOLERANCE) break;
   }
   const costAt = (idx: number) => spent[idx] + restarts[idx] * fromEmpty;
+  const costs = keys.map((_, idx) => costAt(idx));
+  const toContinue = moves[startIdx]
+    .filter(({ action }) => !action.restart)
+    .map((move) => ({ move, cost: expected(move, startIdx) }))
+    .reduce<{ move?: Move; cost: number }>(
+      (a, b) => (b.cost < a.cost ? b : a),
+      { cost: Infinity },
+    ).move;
+
+  withEffort = false;
+  evaluate();
+  const canStart = canFinish.has(startIdx);
   // #endregion
 
-  const find = (state: CraftState) => indexOf.get(toKey(changed(state, {})));
-
-  function simulate(runs: number, random = Math.random): CraftStatistics {
-    const uses = new Map<CraftAction, number>();
-    const costs = Array.from({ length: runs }, () => {
-      let cost = 0;
-      let at = startIdx;
-      for (let step = 0; step < MAX_STEPS && policy[at]; ++step) {
-        const { action, chances, next, cost: price } = policy[at]!;
-        cost += price;
-        uses.set(action, (uses.get(action) ?? 0) + 1);
-        let roll = random();
-        let picked = 0;
-        while (picked < next.length - 1 && roll >= chances[picked]) {
-          roll -= chances[picked++];
-        }
-        at = next[picked];
-      }
-      return cost;
-    });
-
-    const materials = new Map<string, number>();
-    let bases = 0;
-    for (const [action, count] of uses) {
-      if (action.restart) bases += count / runs;
-      for (const material of action.materials) {
-        materials.set(
-          material.name,
-          (materials.get(material.name) ?? 0) + (material.count * count) / runs,
-        );
-      }
-    }
-    return {
-      costs: costs.sort((a, b) => a - b),
-      materials: Array.from(materials, ([name, count]) => ({ name, count })),
-      bases,
-    };
-  }
-
   return {
-    simulate,
+    simulate: (runs, random = Math.random) =>
+      simulateWith(policy, runs, random),
+    isLoss: false,
     states: keys.length,
+    cost: canStart ? costAt(startIdx) : Infinity,
     costFrom(state) {
       const idx = find(state);
-      return idx != null && canFinish.has(idx) ? costAt(idx) : Infinity;
+      return idx != null && canFinish.has(idx) ? costs[idx] : Infinity;
     },
-    best(state) {
-      const idx = find(state);
-      const move = idx == null ? undefined : policy[idx];
-      if (!move) return undefined;
-      return {
-        action: move.action,
-        cost: move.cost,
-        outcomes: move.next.map((next, i) => ({
-          chance: move.chances[i],
-          state: decode(keys[next]),
-        })),
-      };
-    },
-    costToContinue: Math.min(
-      Infinity,
-      ...moves[startIdx]
-        .filter(({ action }) => !action.restart)
-        .map((move) => expected(move, startIdx)),
-      isDone(decode(keys[startIdx])) ? 0 : Infinity,
-      startIdx === emptyIdx ? costAt(emptyIdx) : Infinity,
-    ),
+    best: (state) => bestWith(policy, state),
+    costToContinue: toContinue
+      ? expected(toContinue, startIdx)
+      : isDone(decode(keys[startIdx]))
+        ? 0
+        : Infinity,
   };
 }
 

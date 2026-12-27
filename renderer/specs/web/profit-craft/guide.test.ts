@@ -19,7 +19,10 @@ import { affixesOf, chooseTarget, keepersOf } from "@/web/profit-craft/goals";
 import { materialsFor } from "@/web/profit-craft/materials";
 import { modPoolOf } from "@/web/profit-craft/mod-pools";
 import { PERFECT_ESSENCES } from "@/web/profit-craft/perfect-essences";
+import { findRoute } from "@/web/profit-craft/plan";
 import { useProfitCraft } from "@/web/profit-craft/profit-craft";
+import { RECIPE_BASES, whiteBase } from "@/web/profit-craft/recipe-bases";
+import { rungsOf, salesOf } from "@/web/profit-craft/sales";
 import {
   asBase,
   finishedItem,
@@ -75,6 +78,9 @@ const FIRE = `{ Suffix Modifier "of the Drake" (Tier: 3) — Elemental, Fire, Re
 `;
 const LIFE = `{ Prefix Modifier "Virile" (Tier: 3) — Life }
 +109(100-119) to maximum Life
+`;
+const ARMOUR = `{ Prefix Modifier "Impenetrable" (Tier: 1) — Defences }
+105(101-110)% increased Armour
 `;
 const JUNK = `{ Suffix Modifier "of the Brute" (Tier: 8) — Attribute }
 +6(5-8) to Strength
@@ -223,6 +229,122 @@ describe("chooseTarget", () => {
   });
 });
 
+describe("a chest with only a top defence modifier", () => {
+  const CHEST = `Item Class: Body Armours
+Rarity: Magic
+Phantasm's Sleek Jacket
+--------
+Evasion Rating: 508
+Energy Shield: 156
+--------
+Item Level: 82
+--------
+{ Prefix Modifier "Phantasm's" (Tier: 1) — Defences }
+105(101-110)% increased Evasion and Energy Shield
+`;
+  // In exalted, as of 2026-12-27
+  const MARKET = {
+    "Orb of Transmutation": 0.1,
+    "Greater Orb of Transmutation": 0.3,
+    "Perfect Orb of Transmutation": 21.6,
+    "Orb of Augmentation": 0.26,
+    "Greater Orb of Augmentation": 0.46,
+    "Perfect Orb of Augmentation": 77,
+    "Regal Orb": 1,
+    "Greater Regal Orb": 2.6,
+    "Perfect Regal Orb": 22.7,
+    "Exalted Orb": 1,
+    "Greater Exalted Orb": 5.6,
+    "Perfect Exalted Orb": 757,
+    "Orb of Annulment": 138,
+    "Preserved Rib": 5.6,
+    "Omen of Sinistral Exaltation": 14.6,
+    "Omen of Dextral Exaltation": 9,
+    "Greater Essence of Insulation": 0.6,
+    "Chaos Orb": 15,
+    "Greater Chaos Orb": 43.5,
+    "Fracturing Orb": 983,
+    "Ancient Rib": 689,
+    "Omen of Abyssal Echoes": 862,
+    "Omen of Sinistral Necromancy": 141,
+    "Incurable Hide": 118,
+  };
+
+  async function routeFor(size: number, depth: number, sold: number[]) {
+    const divine = 376.6;
+    for (const [name, exalted] of Object.entries(MARKET)) {
+      prices.set(name, exalted / divine);
+    }
+    const item = parse(CHEST);
+    const pool = (await modPoolOf(item))!;
+    const { goals, start } = chooseTarget(item, pool, { size, depth, priceOf });
+    const rungs = rungsOf(goals).map((rung, i) => ({
+      ...rung,
+      price: sold[i],
+    }));
+    const route = findRoute({
+      category: item.category!,
+      itemLevel: 82,
+      pool,
+      goals,
+      start,
+      basePrice: 0.1,
+      sales: salesOf(goals, rungs),
+      effort: { step: 0.005, base: 0.1 },
+      prices: Object.fromEntries(prices),
+    })!;
+    return { goals, route };
+  }
+
+  it("fills the open suffix with a Perfect Augmentation first", async () => {
+    const { goals, route } = await routeFor(6, 1, [1, 5, 25, 120]);
+    expect(goals.map(({ side }) => side).sort()).toEqual([
+      "prefix",
+      "prefix",
+      "prefix",
+      "suffix",
+      "suffix",
+      "suffix",
+    ]);
+    for (const { side, families } of goals) {
+      const refs = families.flatMap(({ refs }) => refs).join();
+      expect(refs).toMatch(side === "prefix" ? /Evasion/ : /Resistance/);
+    }
+    expect(route.steps[0].action.materials).toEqual([
+      { name: "Perfect Orb of Augmentation", count: 1 },
+    ]);
+    expect(route.steps[1].action.kind).toBe("regal");
+  });
+
+  it("goes on with an essence when cheap modifiers are enough", async () => {
+    const { route } = await routeFor(4, 3, [0.3, 1]);
+    expect(route.steps.slice(0, 2).map(({ action }) => action.kind)).toEqual([
+      "augment",
+      "greater-essence",
+    ]);
+  });
+});
+
+describe("prices of unfinished items", () => {
+  it("are lower for less wanted modifiers", async () => {
+    const item = parse(boots("Normal", ""));
+    const pool = (await modPoolOf(item))!;
+    const { goals } = chooseTarget(item, pool, { size: 6, depth: 1, priceOf });
+    const rungs = rungsOf(goals);
+    expect(rungs).toHaveLength(4);
+    const sales = salesOf(
+      goals,
+      rungs.map((rung, i) => ({ ...rung, price: 10 ** i })),
+    );
+    expect(sales[0]).toBe(0);
+    expect(rungs.map(({ hits }) => sales[hits])).toEqual([1, 10, 100, 1000]);
+    // Nobody buys boots without speed
+    const speed = 1 << goals.findIndex(({ weight }) => weight === 95);
+    expect(sales[speed]).toBe(0);
+    expect(sales[63 & ~speed]).toBe(0);
+  });
+});
+
 describe("useProfitCraft", () => {
   const quote = (amount: number | null): PriceQuote => {
     const price: NotePrice = { amount: amount ?? 0, currency: "exalted" };
@@ -279,11 +401,18 @@ describe("useProfitCraft", () => {
     expect(advice.value!.error).toBeUndefined();
 
     const { plans, selected } = advice.value!;
-    expect(plans.length).toBeGreaterThan(1);
-    for (const { cost, revenue, profit, route } of plans) {
-      expect(revenue).toBe(50);
-      expect(cost).toBeGreaterThan(route!.cost);
-      expect(profit).toBeCloseTo(50 - cost! - (route!.startsOver ? 0 : 0.1));
+    expect(plans.map(({ strategy }) => strategy)).toEqual([
+      "cheap",
+      "high_end",
+    ]);
+    for (const { cost, revenue, profit, route, rungs } of plans) {
+      expect(rungs.every(({ price }) => price === 50)).toBe(true);
+      expect(revenue).toBeLessThanOrEqual(50);
+      expect(cost).toBe(route!.cost);
+      expect(profit).toBeCloseTo(revenue! - cost! - 0.1);
+      const chances = route!.results.map(({ chance }) => chance);
+      expect(chances.reduce((a, b) => a + b, 0)).toBeCloseTo(1);
+      expect(route!.chanceOfProfit).toBeGreaterThan(0.5);
     }
     expect(plans.at(-1)!.route!.steps.length).toBeGreaterThan(2);
     const best = Math.max(...plans.map(({ profit }) => profit!));
@@ -293,12 +422,12 @@ describe("useProfitCraft", () => {
   it("follows the item without new searches", async () => {
     mockPrices(10, 5000);
     await checkItem(MAGIC_BOOTS);
-    selectPlan(1);
-    const { goals, reached } = advice.value!.plans[1];
+    selectPlan(0);
+    const { goals, reached } = advice.value!.plans[0];
     expect(reached.filter(Boolean)).toHaveLength(2);
     vi.mocked(autoPriceItem).mockClear();
 
-    await checkItem(RARE_BOOTS);
+    await checkItem(boots("Rare", SPEED + FIRE + ARMOUR + JUNK));
     expect(autoPriceItem).not.toHaveBeenCalled();
     expect(advice.value!.isFollowUp).toBe(true);
     expect(advice.value!.plans).toHaveLength(1);
@@ -316,6 +445,40 @@ describe("useProfitCraft", () => {
     expect(advice.value).toMatchObject({ state: "done", ownValue: 0 });
     expect(advice.value!.plans[0].route!.steps.length).toBeGreaterThan(0);
     expect(advice.value!.plans[0].profit).toBeUndefined();
+  }, 30_000);
+
+  it("finds recipes and follows one for every base", async () => {
+    const { recipes, findRecipes, selectRecipe, isSearching } =
+      useProfitCraft();
+    vi.mocked(autoPriceItem).mockImplementation(async (item) => {
+      if (item.info.refName !== "Tasalian Greaves") return quote(null);
+      return quote(item.rarity === "Normal" ? 1 : 5000);
+    });
+    vi.stubGlobal("localStorage", { setItem: vi.fn(), getItem: vi.fn() });
+    await findRecipes();
+    expect(localStorage.setItem).toHaveBeenCalled();
+    expect(isSearching.value).toBe(false);
+    expect(recipes.value.map(({ refName }) => refName)).toEqual([
+      "Tasalian Greaves",
+      "Tasalian Greaves",
+    ]);
+    const [first, second] = recipes.value;
+    expect(first.plan.profit).toBeGreaterThanOrEqual(second.plan.profit!);
+    expect(first.plan.route!.steps[0].action.kind).toBe("transmute");
+
+    selectRecipe(first);
+    vi.mocked(autoPriceItem).mockClear();
+    const base = boots("Normal", "").replace(
+      "Stacked Sabatons",
+      "Tasalian Greaves",
+    );
+    // One after another
+    for (let i = 0; i < 2; ++i) {
+      await checkItem(base);
+      expect(advice.value!.isFollowUp).toBe(true);
+      expect(advice.value!.plans[0].goals).toBe(first.plan.goals);
+    }
+    expect(autoPriceItem).not.toHaveBeenCalled();
   });
 
   it("explains when it can't help", async () => {
@@ -350,6 +513,13 @@ describe("useProfitCraft", () => {
 });
 
 describe("all kinds of gear", () => {
+  it("has modifiers for every base of a recipe", async () => {
+    for (const refName of RECIPE_BASES) {
+      const pool = await modPoolOf(whiteBase(refName)!);
+      expect(pool, refName).toBeTruthy();
+    }
+  });
+
   it("has modifiers for items from the game", async () => {
     for (const { rawText } of [MagicItem, RareItem]) {
       const item = parse(rawText);

@@ -61,7 +61,9 @@
             data-qa="plan"
             @click="selectPlan(idx)"
           >
-            <td class="px-1">{{ t(":target_size", [plan.goals.length]) }}</td>
+            <td class="px-1">
+              {{ t(`:target_${plan.strategy}`, [plan.goals.length]) }}
+            </td>
             <td v-if="plan.route === null" colspan="3" class="text-gray-500">
               {{ t(":no_route") }}
             </td>
@@ -72,17 +74,17 @@
                 :title="isUncertain(plan) ? t(':low_confidence') : undefined"
               >
                 {{
-                  plan.quote
-                    ? plan.quote.estimate
-                      ? noteText(plan.quote.estimate.quick)
-                      : t(":unknown")
-                    : "…"
+                  plan.revenue != null
+                    ? money(plan.revenue)
+                    : plan.route
+                      ? t(":unknown")
+                      : "…"
                 }}
               </td>
               <td v-if="plan.profit != null" :class="profitClass(plan.profit)">
                 {{ money(plan.profit) }}
               </td>
-              <td v-else>{{ plan.quote && plan.route ? "?" : "…" }}</td>
+              <td v-else>{{ plan.route ? "?" : "…" }}</td>
             </template>
           </tr>
         </tbody>
@@ -119,7 +121,7 @@
           {{ t(":planning") }}
         </div>
         <template v-if="plan.route">
-          <ol class="flex flex-col gap-1" data-qa="steps">
+          <ol v-if="!isStopped" class="flex flex-col gap-1" data-qa="steps">
             <template v-for="(step, idx) in plan.route.steps" :key="idx">
               <li v-if="idx < 2" class="text-gray-400">
                 {{ idx === 0 ? t(":do_now") : t(":after") }}
@@ -150,23 +152,35 @@
               </li>
             </template>
           </ol>
-          <div v-if="plan.route.steps.length" class="text-sm text-gray-400">
+          <div
+            v-if="plan.route.steps.length && !isStopped"
+            class="text-sm text-gray-400"
+          >
             {{ t(":check_again", [hotkeyText]) }}
           </div>
 
-          <div>
+          <div v-if="plan.revenue != null && !isStopped">
+            <div class="text-gray-400">{{ t(":results") }}</div>
+            <ul :class="$style.list" data-qa="results">
+              <li v-for="line in results" :key="line">{{ line }}</li>
+            </ul>
+            <div v-if="!advice.isFollowUp">
+              {{
+                t(":batch_budget", [
+                  BATCH_SIZE,
+                  money(plan.route.batchBudget),
+                  percent(plan.route.chanceOfProfit),
+                ])
+              }}
+            </div>
+          </div>
+          <div v-if="!isStopped || plan.profit">
             <div class="text-gray-400">{{ t(":finish") }}</div>
             <ul :class="$style.list">
               <li v-for="line in finishing" :key="line">{{ line }}</li>
             </ul>
           </div>
-          <template v-if="plan.route.steps.length">
-            <div>
-              <span v-if="isRandom">{{
-                t(":budget", [money(plan.route.budget)])
-              }}</span>
-              {{ t(":stop_loss") }}
-            </div>
+          <template v-if="plan.route.steps.length && !isStopped">
             <details>
               <summary class="cursor-pointer text-gray-400">
                 {{ t(":shopping") }}
@@ -193,7 +207,7 @@ import { computed } from "vue";
 import { useI18nNs } from "@/web/i18n";
 import { rollsOf, TargetGoal } from "./goals.js";
 import { ARTIFICER, qualityCurrencyFor } from "./materials.js";
-import type { PlanStep } from "./plan.js";
+import { BATCH_SIZE, PlanStep } from "./plan.js";
 import type { CraftKind, Material } from "./solver.js";
 import { money, nameOf, noteText, percent } from "./format.js";
 import { CraftPlan, socketsToAdd, useProfitCraft } from "./profit-craft.js";
@@ -214,19 +228,36 @@ const plan = computed<CraftPlan | undefined>(
   () => advice.value?.plans[advice.value.selected],
 );
 
+/** Following a recipe, and it says that this item is not worth more work */
+const isStopped = computed(
+  () =>
+    advice.value!.isFollowUp &&
+    plan.value?.route != null &&
+    (plan.value.route.isLoss || !plan.value.route.steps.length),
+);
+
 const verdict = computed(() => {
-  if (!plan.value?.route || !plan.value.quote) return undefined;
+  if (!plan.value?.route) return undefined;
   const { route, profit } = plan.value;
-  if (!route.steps.length) return t(":verdict_done");
+  if (isStopped.value) {
+    return profit ? t(":verdict_sell", [money(profit)]) : t(":verdict_drop");
+  }
+  if (!route.steps.length && !route.isLoss) return t(":verdict_done");
   if (profit == null) return t(":verdict_unknown");
+  if (advice.value!.isFollowUp) return t(":verdict_go_on", [money(profit)]);
   return profit > 0
     ? t(":verdict_profit", [money(profit)])
     : t(":verdict_loss", [money(-profit)]);
 });
 
-const isRandom = computed(() =>
-  plan.value!.route!.steps.some(({ chance }) => chance < 0.995),
-);
+const results = computed(() => {
+  const { route, goals } = plan.value!;
+  return route!.results.map(({ chance, count, price }) =>
+    price > 0
+      ? t(":result_sold", [percent(chance), money(price), count, goals.length])
+      : t(":result_dropped", [percent(chance)]),
+  );
+});
 
 const shopping = computed(() =>
   plan.value!.route!.shopping.filter(({ count }) => count >= 0.1),
@@ -250,12 +281,6 @@ const finishing = computed(() => {
     );
   }
   lines.push(t(":finish_divine"), t(":finish_vaal"));
-  const estimate = plan.value!.quote?.estimate;
-  if (estimate) {
-    lines.push(
-      t(":finish_list", [noteText(estimate.quick), noteText(estimate.patient)]),
-    );
-  }
   return lines;
 });
 
@@ -350,8 +375,8 @@ function profitClass(profit: number) {
   return profit > 0 ? "text-green-400" : "text-red-400";
 }
 
-function isUncertain({ quote }: CraftPlan) {
-  return quote?.estimate?.confidence === "low";
+function isUncertain({ rungs }: CraftPlan) {
+  return rungs.some(({ isUncertain }) => isUncertain);
 }
 </script>
 

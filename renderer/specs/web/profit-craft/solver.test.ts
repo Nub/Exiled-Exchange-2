@@ -126,8 +126,8 @@ describe("solve", () => {
     });
     let seed = 1;
     const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-    const { costs, materials, bases } = solution.simulate(20_000, random);
-    const average = costs.reduce((a, b) => a + b, 0) / costs.length;
+    const { runs, materials, bases } = solution.simulate(20_000, random);
+    const average = runs.reduce((sum, { cost }) => sum + cost, 0) / runs.length;
     expect(average / solution.costFrom(start)).toBeCloseTo(1, 1);
     expect(bases).toBeGreaterThan(0);
     // Every attempt starts with one
@@ -166,10 +166,41 @@ describe("solve", () => {
       )
         .best(start)!
         .outcomes.find(({ state }) => state.hits === 3)!.chance;
-    expect(chance({})).toBeCloseTo(3 / 5);
+    // One of the options is always from the five that only it can add
+    expect(chance({})).toBeCloseTo(1 / 5);
     expect(chance({ "Omen of Abyssal Echoes": 1 })).toBeCloseTo(
-      1 - (2 / 5) ** 2,
+      1 - (4 / 5) ** 2,
     );
+  });
+
+  it("reveals usual modifiers too", () => {
+    const start = rare({ hits: 1, junk: { prefix: 1, suffix: 3 } });
+    const move = solve(
+      problem([goal(1), goal(2)], start, {
+        "Preserved Rib": 1,
+        "Orb of Annulment": 50,
+        "Omen of Light": 50,
+      }),
+    ).best(start)!;
+    expect(move.action.kind).toBe("desecrate");
+    const hit = move.outcomes.find(({ state }) => state.hits === 3)!;
+    // Two options, each is one of three prefixes that are left
+    expect(hit.chance).toBeCloseTo(1 - (2 / 3) ** 2);
+    expect(hit.state.goodDesecrated).toBe(true);
+  });
+
+  it("clears a slot of a magic item to augment it again", () => {
+    const magic = { ...emptyState(), rarity: Rarity.Magic };
+    const start = { ...magic, hits: 1, junk: { prefix: 0, suffix: 1 } };
+    const solution = solve({
+      ...problem([goal(1), goal(5)], start, {
+        "Orb of Augmentation": 1,
+        "Orb of Annulment": 1,
+        "Regal Orb": 1,
+      }),
+      sales: [0, 0, 0, 100],
+    });
+    expect(solution.best(start)!.action.kind).toBe("annul");
   });
 
   it("never touches fractured modifiers", () => {
@@ -195,6 +226,74 @@ describe("solve", () => {
   });
 });
 
+describe("solving for a batch", () => {
+  const batch = (
+    start: CraftState,
+    sales: number[],
+    prices: Record<string, number>,
+  ) => solve({ ...problem([goal(1)], start, prices), sales });
+
+  it("doesn't save an item that is not worth it", () => {
+    const start = rare({ junk: { prefix: 2, suffix: 3 } });
+    const missed = rare({ junk: { prefix: 3, suffix: 3 } });
+    const orbs = { "Exalted Orb": 1, "Orb of Annulment": 90 };
+    const solution = batch(start, [0, 100], orbs);
+    expect(solution.best(start)!.action.kind).toBe("exalt");
+    expect(solution.best(missed)).toBeUndefined();
+    // One of four is sold for 100
+    expect(solution.revenue).toBeCloseTo(25);
+    expect(solution.cost).toBeCloseTo(1);
+    expect(solution.isLoss).toBe(false);
+    // The same item is worth saving when it costs less
+    const cheap = batch(start, [0, 100], { ...orbs, "Orb of Annulment": 2 });
+    expect(cheap.best(missed)!.action.kind).toBe("annul");
+    expect(cheap.revenue! - cheap.cost).toBeGreaterThan(24);
+  });
+
+  it("agrees with a simulation", () => {
+    const start = rare({ junk: { prefix: 2, suffix: 3 } });
+    const solution = batch(start, [0, 100], {
+      "Exalted Orb": 5,
+      "Orb of Annulment": 2,
+      "Chaos Orb": 4,
+    });
+    let seed = 1;
+    const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const { runs } = solution.simulate(20_000, random);
+    const average = (key: "cost" | "revenue") =>
+      runs.reduce((sum, run) => sum + run[key], 0) / runs.length;
+    expect(average("cost") / solution.cost).toBeCloseTo(1, 1);
+    expect(average("revenue") / solution.revenue!).toBeCloseTo(1, 1);
+  });
+
+  it("tells when it's better not to craft", () => {
+    const start = rare({ junk: { prefix: 2, suffix: 3 } });
+    const solution = batch(start, [0, 100], { "Exalted Orb": 30 });
+    expect(solution.isLoss).toBe(true);
+    expect(solution.best(start)!.action.kind).toBe("exalt");
+    expect(solution.cost).toBeCloseTo(30);
+  });
+
+  it("prefers fewer clicks when time is worth more than orbs", () => {
+    const start = rare({ junk: { prefix: 2, suffix: 3 } });
+    const prices = {
+      "Exalted Orb": 1,
+      "Perfect Exalted Orb": 20,
+      "Orb of Annulment": 1,
+    };
+    const chance = (step: number) =>
+      solve({
+        ...problem([goal(1, 60)], start, prices),
+        sales: [0, 1000],
+        effort: { step, base: 0 },
+      })
+        .best(start)!
+        .outcomes.find(({ state }) => state.hits === 1)!.chance;
+    expect(chance(0)).toBeCloseTo(1 / 16);
+    expect(chance(5)).toBeCloseTo(1 / 4);
+  });
+});
+
 describe("findRoute", () => {
   const prices = {
     "Orb of Transmutation": 1,
@@ -213,13 +312,13 @@ describe("findRoute", () => {
     expect(route.steps[0].action.kind).toBe("transmute");
     const reached = new Set(route.steps.flatMap((step) => step.hopeFor));
     expect([...reached].sort()).toEqual([0, 1]);
-    expect(route.budget).toBeGreaterThan(0);
+    expect(route.cost).toBeGreaterThan(0);
     expect(route.startsOver).toBe(false);
   });
 
   it("has no steps for a finished item", () => {
     const route = findRoute({ ...rest, prices, start: rare({ hits: 3 }) })!;
-    expect(route).toMatchObject({ steps: [], cost: 0, budget: 0 });
+    expect(route).toMatchObject({ steps: [], cost: 0 });
   });
 
   it("tells when there is no way", () => {

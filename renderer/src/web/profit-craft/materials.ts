@@ -70,8 +70,12 @@ export function hasLichOmens(category: ItemCategory) {
 
 /** Every desecrated modifier has this level */
 export const DESECRATED_LEVEL = 65;
-/** Modifiers to choose from at the Well of Souls */
-export const REVEAL_OPTIONS = 3;
+/**
+ * Modifiers to choose from at the Well of Souls. One can be added only by
+ * desecration, the others by orbs too. The game doesn't tell how many there
+ * are of each, so this is an assumption.
+ */
+export const REVEAL_OPTIONS = { desecrated: 1, regular: 2 };
 
 type Material = "iron" | "gold" | "hide";
 
@@ -82,11 +86,17 @@ function materialOf(category: ItemCategory): Material {
     : "hide";
 }
 
-export function boneFor(category: ItemCategory): string {
-  if (ACCESSORY.has(category)) return "Preserved Collarbone";
-  return materialOf(category) === "iron"
-    ? "Preserved Jawbone"
-    : "Preserved Rib";
+/** The cheapest one that works on any item level goes first */
+export function bonesFor(category: ItemCategory): Orb[] {
+  const part = ACCESSORY.has(category)
+    ? "Collarbone"
+    : materialOf(category) === "iron"
+      ? "Jawbone"
+      : "Rib";
+  return [
+    { name: `Preserved ${part}`, minLevel: 0 },
+    { name: `Ancient ${part}`, minLevel: 40 },
+  ];
 }
 
 const FORGEMARKS: Record<Material, Array<Orb & { maxItemLevel?: number }>> = {
@@ -155,11 +165,12 @@ export function materialsFor(category: ItemCategory, itemLevel: number) {
   return [
     ...[...TRANSMUTATION, ...AUGMENTATION, ...REGAL, ...EXALTED, ...CHAOS],
     ...forgemarksFor(category, itemLevel),
+    ...bonesFor(category),
     ...(takesCatalysts(category) ? CATALYSTS : []),
   ]
     .map(({ name }) => name)
     .concat(
-      [ALCHEMY, ANNULMENT, FRACTURING, ARTIFICER, boneFor(category)],
+      [ALCHEMY, ANNULMENT, FRACTURING, ARTIFICER],
       Object.values(OMEN).flatMap((omen) =>
         typeof omen === "string" ? omen : Object.values(omen),
       ),

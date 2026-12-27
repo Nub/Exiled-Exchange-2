@@ -4,6 +4,7 @@ import {
   CraftProblem,
   CraftSolution,
   CraftState,
+  CraftStatistics,
   Material,
   Outcome,
   solve,
@@ -22,16 +23,32 @@ export interface PlanStep {
   /** Chance to lose a modifier that is wanted, and to get nothing for it */
   risk: number;
   /** What to do after the most likely failure */
-  onMiss?: { kind: CraftAction["kind"]; chance: number };
+  onMiss?: { kind: CraftAction["kind"] | "sell" | "drop"; chance: number };
+}
+
+/** What becomes of the items of a batch */
+export interface CraftResult {
+  /** Number of wanted modifiers */
+  count: number;
+  chance: number;
+  /** Average, zero if it's not worth selling */
+  price: number;
 }
 
 export interface CraftRoute {
   steps: PlanStep[];
-  /** Average cost of all attempts until the item is finished */
+  /** Average cost for one item, the item itself is not included */
   cost: number;
-  /** Four of five players spend less than this */
-  budget: number;
-  /** Everything needed on average, the most expensive first */
+  /** Average price it's sold for, undefined if the prices are not known */
+  revenue?: number;
+  /** The best thing to do is to sell the item or to throw it away */
+  isLoss: boolean;
+  /** From worst to best */
+  results: CraftResult[];
+  /** Below is for BATCH_SIZE items, together with their price */
+  batchBudget: number;
+  chanceOfProfit: number;
+  /** Everything needed on average for one item, the most expensive first */
   shopping: Material[];
   bases: number;
   /** It's cheaper to start with a new base than to fix this item */
@@ -45,7 +62,8 @@ export type RouteProblem = Omit<CraftProblem, "priceOf"> & {
 };
 
 const MAX_STEPS = 16;
-const RUNS = 1000;
+const RUNS = 5000;
+export const BATCH_SIZE = 10;
 
 /** Null if there is no way to get there */
 export function findRoute({
@@ -53,14 +71,31 @@ export function findRoute({
   ...problem
 }: RouteProblem): CraftRoute | null {
   const solution = solve({ ...problem, priceOf: (name) => prices[name] });
-  const cost = solution.costFrom(problem.start);
+  const { cost } = solution;
   if (!Number.isFinite(cost)) return null;
 
-  const { costs, materials, bases } = solution.simulate(RUNS);
+  const { runs, materials, bases } = solution.simulate(RUNS);
+  const batches = Array.from({ length: RUNS / BATCH_SIZE }, (_, i) =>
+    runs.slice(i * BATCH_SIZE, (i + 1) * BATCH_SIZE).reduce(
+      (sum, { cost, revenue }) => ({
+        cost: sum.cost + cost + problem.basePrice,
+        revenue: sum.revenue + revenue,
+      }),
+      { cost: 0, revenue: 0 },
+    ),
+  );
   return {
     steps: stepsOf(solution, problem.start),
     cost,
-    budget: costs[Math.floor(costs.length * 0.8)],
+    revenue: solution.revenue,
+    isLoss: solution.isLoss,
+    results: resultsOf(runs),
+    batchBudget: batches.map(({ cost }) => cost).sort((a, b) => a - b)[
+      Math.floor(batches.length * 0.8)
+    ],
+    chanceOfProfit:
+      batches.filter(({ cost, revenue }) => revenue > cost).length /
+      batches.length,
     shopping: materials.sort(
       (a, b) => b.count * prices[b.name] - a.count * prices[a.name],
     ),
@@ -68,6 +103,21 @@ export function findRoute({
     startsOver: solution.best(problem.start)?.action.kind === "restart",
     costToKeep: solution.costToContinue,
   };
+}
+
+function resultsOf(runs: CraftStatistics["runs"]): CraftResult[] {
+  const results = new Map<number, CraftResult>();
+  for (const { hits, revenue } of runs) {
+    // Nobody needs to know what exactly was thrown away
+    const count = revenue > 0 ? bitCount(hits) : 0;
+    const result = results.get(count) ?? { count, chance: 0, price: 0 };
+    result.chance += 1 / runs.length;
+    result.price += revenue / runs.length;
+    results.set(count, result);
+  }
+  return [...results.values()]
+    .map((result) => ({ ...result, price: result.price / result.chance }))
+    .sort((a, b) => a.count - b.count);
 }
 
 /** Steps of an attempt in which everything goes well */
@@ -96,7 +146,9 @@ function stepsOf(solution: CraftSolution, start: CraftState): PlanStep[] {
         ? 0
         : sum(bad.filter((o) => (state.hits & ~o.state.hits) !== 0)),
       onMiss: worst && {
-        kind: solution.best(worst.state)?.action.kind ?? "restart",
+        kind:
+          solution.best(worst.state)?.action.kind ??
+          (solution.costFrom(worst.state) < 0 ? "sell" : "drop"),
         chance: sum(bad),
       },
     });

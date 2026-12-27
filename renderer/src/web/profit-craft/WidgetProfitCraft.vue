@@ -10,6 +10,7 @@
       :style="{ width: '32rem', maxHeight: '80vh' }"
     >
       <crafting-guide :hotkey="config.hotkey" />
+      <recipe-finder />
 
       <section class="border-t border-gray-600 pt-2">
         <div class="flex items-baseline gap-2">
@@ -117,6 +118,7 @@ import type { BenchCraft, Route } from "./bench.js";
 import { money, nameOf } from "./format.js";
 import { useProfitCraft } from "./profit-craft.js";
 import CraftingGuide from "./CraftingGuide.vue";
+import RecipeFinder from "./RecipeFinder.vue";
 import Widget from "../overlay/Widget.vue";
 
 const props = defineProps<{

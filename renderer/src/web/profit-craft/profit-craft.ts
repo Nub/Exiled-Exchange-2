@@ -12,6 +12,7 @@ import {
   NotePrice,
   PriceQuote,
 } from "@/web/price-check/auto-price";
+import { ITEM_BY_REF } from "@/assets/data";
 import { findBenchCrafts, MarketPrice } from "./bench";
 import {
   affixesOf,
@@ -23,8 +24,10 @@ import {
 } from "./goals";
 import { ARTIFICER, EXALTED, materialsFor } from "./materials";
 import { ModPool, modPoolOf } from "./mod-pools";
-import type { CraftRoute } from "./plan";
+import type { CraftRoute, RouteProblem } from "./plan";
+import { RECIPE_BASES, whiteBase } from "./recipe-bases";
 import { findRouteInBackground } from "./route";
+import { Rung, rungsOf, salesOf } from "./sales";
 import {
   asBase,
   finishedItem,
@@ -33,18 +36,39 @@ import {
 } from "./target-item";
 import type { ProfitCraftWidget } from "./widget";
 
+/** In divines, for one click and for getting a new base */
+const EFFORT = { step: 0.005, base: 0.1 };
+
+// The number changes together with the data that is saved
+const RECIPES_KEY = "profit-craft-recipes-1";
+interface SavedRecipes {
+  league: string;
+  recipes: Recipe[];
+}
+
+export type Strategy = "cheap" | "high_end";
+
 export interface CraftPlan {
+  strategy: Strategy;
   goals: TargetGoal[];
   /** Goals that the item already has */
   reached: boolean[];
+  /** Results that can be sold, their prices are being looked up */
+  rungs: Rung[];
   /** Undefined while it's being searched for, null if there is none */
   route?: CraftRoute | null;
-  /** Price of the finished item */
-  quote?: PriceQuote;
-  /** Below are in divines. Sockets are included in the cost. */
+  /** Below are averages for one item in divines */
   cost?: number;
   revenue?: number;
+  /** After the price of the item itself */
   profit?: number;
+}
+
+/** Plan that starts with a white base, to be repeated */
+export interface Recipe {
+  refName: string;
+  basePrice: number;
+  plan: CraftPlan;
 }
 
 export interface ItemAdvice {
@@ -59,7 +83,6 @@ export interface ItemAdvice {
   ownValue: number;
   /** Price of a new base in divines */
   basePrice: number;
-  /** From modest to ambitious */
   plans: CraftPlan[];
   selected: number;
   /** The item is on its way to the target chosen before */
@@ -71,6 +94,11 @@ export const useProfitCraft = createGlobalState(() => {
   const advice = shallowRef<ItemAdvice | null>(null);
   let controller: AbortController | undefined;
   let isPicked = false;
+  let recipeController: AbortController | undefined;
+  const recipes = shallowRef<Recipe[]>([]);
+  const recipesChecked = shallowRef<number | null>(null);
+  const recipesError = shallowRef<string>();
+  const isSearching = shallowRef(false);
 
   function priceOf(refName: string): MarketPrice | undefined {
     const entry = findPriceByQuery({ ns: "ITEM", name: refName });
@@ -191,10 +219,7 @@ export const useProfitCraft = createGlobalState(() => {
       update({ problem: "no_goals" });
       return;
     }
-    let plans = targets.map(({ goals, start }): CraftPlan => ({
-      goals,
-      reached: goals.map((_, idx) => ((start.hits >> idx) & 1) === 1),
-    }));
+    let plans = targets.map(newPlan);
     update({ plans });
 
     const own = await autoPriceItem(item, { signal, maxSearches: 2 });
@@ -206,32 +231,55 @@ export const useProfitCraft = createGlobalState(() => {
     const base = isBase
       ? own
       : await autoPriceItem(asBase(item), { signal, maxSearches: 1 });
-    const basePrice =
-      valueOf(base.estimate?.quick, rates) ?? priceOf(EXALTED[0].name)!.value;
+    const basePrice = priceOfBase(base, rates);
     update({ basePrice });
 
     for (const [idx, target] of targets.entries()) {
-      const [route, quote] = await Promise.all([
-        routeTo(item, pool, target, basePrice, signal),
-        priceFinished(item, target.goals, signal),
-      ]);
+      const rungs = await priceRungs(item, plans[idx], rates, signal);
+      const plan = await withRoute({ ...plans[idx], rungs }, item, pool, {
+        target,
+        basePrice,
+        itemPrice: isBase ? basePrice : ownValue,
+        signal,
+      });
       signal.throwIfAborted();
-      const plan = withMoney(
-        {
-          ...plans[idx],
-          route,
-          quote,
-          revenue: valueOf(quote.estimate?.quick, rates),
-        },
-        item,
-        ownValue,
-      );
       plans = plans.with(idx, plan);
       update({
         plans,
         ...(isPicked ? {} : { selected: mostProfitable(plans) }),
       });
     }
+  }
+
+  function priceOfBase(quote: PriceQuote, rates: ExchangeRates) {
+    return (
+      valueOf(quote.estimate?.quick, rates) ?? priceOf(EXALTED[0].name)!.value
+    );
+  }
+
+  /** Trade searches for everything that the plan can end with */
+  async function priceRungs(
+    item: ParsedItem,
+    { goals, rungs }: CraftPlan,
+    rates: ExchangeRates,
+    signal: AbortSignal,
+  ): Promise<Rung[]> {
+    const priced: Rung[] = [];
+    for (const rung of rungs) {
+      await waitForSpareRequests(signal);
+      const wanted = goals.filter((_, idx) => ((rung.hits >> idx) & 1) === 1);
+      const { estimate } = await autoPriceItem(finishedItem(item, wanted), {
+        signal,
+        maxSearches: 2,
+      });
+      signal.throwIfAborted();
+      priced.push({
+        ...rung,
+        price: valueOf(estimate?.quick, rates),
+        isUncertain: estimate?.confidence === "low",
+      });
+    }
+    return priced;
   }
 
   /** The target is the same, so nothing has to be priced again */
@@ -243,11 +291,14 @@ export const useProfitCraft = createGlobalState(() => {
     update: (changes: Partial<ItemAdvice>) => void,
     signal: AbortSignal,
   ) {
-    const { start, lowest } = stateOf(item, affixesOf(item, pool), plan.goals);
+    const target: CraftTarget = {
+      goals: plan.goals,
+      ...stateOf(item, affixesOf(item, pool), plan.goals),
+    };
     const next: CraftPlan = {
       ...plan,
       route: undefined,
-      reached: plan.goals.map((_, idx) => ((start.hits >> idx) & 1) === 1),
+      reached: reachedBy(target),
     };
     const { own, ownValue, basePrice } = previous;
     update({
@@ -258,25 +309,140 @@ export const useProfitCraft = createGlobalState(() => {
       plans: [next],
       selected: 0,
     });
-    const route = await routeTo(
-      item,
-      pool,
-      { goals: plan.goals, start, lowest },
-      basePrice,
-      signal,
-    );
-    update({ plans: [withMoney({ ...next, route }, item, ownValue)] });
+    update({
+      plans: [
+        // What was spent before doesn't matter anymore
+        await withRoute(next, item, pool, {
+          target,
+          basePrice,
+          itemPrice: 0,
+          signal,
+        }),
+      ],
+    });
   }
 
-  function targetsFor(item: ParsedItem, pool: ModPool): CraftTarget[] {
+  /** Looks for bases to craft on again and again, the best recipe goes first */
+  async function findRecipes() {
+    stopRecipes();
+    isSearching.value = true;
+    recipeController = new AbortController();
+    const { signal } = recipeController;
+    recipes.value = [];
+    recipesChecked.value = 0;
+    recipesError.value = undefined;
+    try {
+      queuePricesFetch();
+      for (const refName of RECIPE_BASES) {
+        await waitForSpareRequests(signal);
+        signal.throwIfAborted();
+        const rates = exchangeRates();
+        if (
+          !useLeagues().selectedId.value ||
+          rates.toDivine("exalted") == null ||
+          !priceOf(EXALTED[0].name)
+        ) {
+          recipesError.value = "no_rates";
+          break;
+        }
+        const found = await recipesFor(refName, rates, signal);
+        signal.throwIfAborted();
+        recipes.value = [...recipes.value, ...found].sort(
+          (a, b) => b.plan.profit! - a.plan.profit!,
+        );
+        recipesChecked.value! += 1;
+        saveRecipes();
+      }
+    } catch (e) {
+      if (!signal.aborted) recipesError.value = (e as Error).message;
+    }
+    if (!signal.aborted) isSearching.value = false;
+  }
+
+  async function recipesFor(
+    refName: string,
+    rates: ExchangeRates,
+    signal: AbortSignal,
+  ): Promise<Recipe[]> {
+    const item = whiteBase(refName);
+    const pool = item && (await modPoolOf(item));
+    if (!pool) return [];
+
+    const base = await autoPriceItem(item, { signal, maxSearches: 1 });
+    // Nobody sells it, so there is nothing to repeat
+    if (!base.estimate) return [];
+    const basePrice = priceOfBase(base, rates);
+    const found: Recipe[] = [];
+    for (const target of targetsFor(item, pool)) {
+      const plan = newPlan(target);
+      const rungs = await priceRungs(item, plan, rates, signal);
+      if (!rungs.some(({ price }) => price)) continue;
+      const planned = await withRoute({ ...plan, rungs }, item, pool, {
+        target,
+        basePrice,
+        itemPrice: basePrice,
+        signal,
+      });
+      if (planned.profit! > 0) {
+        found.push({ refName, basePrice, plan: planned });
+      }
+    }
+    return found;
+  }
+
+  /** They are good for hours, while a search takes a while */
+  function saveRecipes() {
+    const saved: SavedRecipes = {
+      league: useLeagues().selectedId.value!,
+      recipes: recipes.value,
+    };
+    localStorage.setItem(RECIPES_KEY, JSON.stringify(saved));
+  }
+
+  function loadRecipes() {
+    try {
+      const saved: SavedRecipes | null = JSON.parse(
+        localStorage.getItem(RECIPES_KEY)!,
+      );
+      if (saved?.league === useLeagues().selectedId.value) {
+        recipes.value = saved!.recipes;
+      }
+    } catch {
+      // Saved by another version
+    }
+  }
+
+  function stopRecipes() {
+    recipeController?.abort();
+    isSearching.value = false;
+  }
+
+  /** Items with this base follow the recipe from now on */
+  function selectRecipe({ refName, basePrice, plan }: Recipe) {
+    const item = whiteBase(refName)!;
+    stop();
+    isPicked = true;
+    advice.value = {
+      ...emptyAdvice(ITEM_BY_REF("ITEM", refName)![0].name),
+      item,
+      ownValue: basePrice,
+      basePrice,
+      plans: [plan],
+    };
+  }
+
+  function targetsFor(
+    item: ParsedItem,
+    pool: ModPool,
+  ): Array<CraftTarget & { strategy: Strategy }> {
     const kept = keepersOf(item, affixesOf(item, pool)).length;
     const most = pool.maxPrefixes + pool.maxSuffixes;
-    const targets: CraftTarget[] = [];
-    for (const { size, depth } of [
-      { size: Math.max(3, kept + 1), depth: 3 },
-      { size: Math.max(4, kept + 2), depth: 2 },
-      { size: most, depth: 2 },
-    ]) {
+    const targets: Array<CraftTarget & { strategy: Strategy }> = [];
+    for (const { strategy, size, depth } of [
+      { strategy: "cheap", size: Math.max(4, kept + 1), depth: 3 },
+      // Only the two best tiers sell for a lot
+      { strategy: "high_end", size: most, depth: 1 },
+    ] as const) {
       const target = chooseTarget(item, pool, {
         size: Math.min(size, most),
         depth,
@@ -285,17 +451,65 @@ export const useProfitCraft = createGlobalState(() => {
       const isSame = targets.some(
         ({ goals }) => signatureOf(goals) === signatureOf(target.goals),
       );
-      if (target.goals.length && !isSame) targets.push(target);
+      if (target.goals.length && !isSame) targets.push({ ...target, strategy });
     }
     return targets;
+  }
+
+  async function withRoute(
+    plan: CraftPlan,
+    item: ParsedItem,
+    pool: ModPool,
+    {
+      target,
+      basePrice,
+      itemPrice,
+      signal,
+    }: {
+      target: CraftTarget;
+      basePrice: number;
+      /** What the player gives up by crafting on it */
+      itemPrice: number;
+      signal: AbortSignal;
+    },
+  ): Promise<CraftPlan> {
+    const sockets = socketsToAdd(item) * (priceOf(ARTIFICER)?.value ?? 0);
+    const sales = plan.rungs.some(({ price }) => price)
+      ? salesOf(plan.goals, plan.rungs).map((price) =>
+          Math.max(0, price - sockets),
+        )
+      : undefined;
+    const route = await routeTo(item, pool, target, {
+      basePrice: sales ? itemPrice : basePrice,
+      startValue: itemPrice,
+      sales,
+      signal,
+    });
+    const revenue = route?.revenue;
+    if (sales && !itemPrice && (route?.isLoss || !route?.steps.length)) {
+      // It's on the way to the target, and here is where it ends
+      const price = sales[target.start.hits];
+      return { ...plan, route, cost: 0, revenue: price, profit: price };
+    }
+    return {
+      ...plan,
+      route,
+      cost: route?.cost,
+      revenue,
+      profit: revenue == null ? undefined : revenue - route!.cost - itemPrice,
+    };
   }
 
   function routeTo(
     item: ParsedItem,
     pool: ModPool,
     { goals, start, lowest }: CraftTarget,
-    basePrice: number,
-    signal: AbortSignal,
+    {
+      signal,
+      ...money
+    }: Pick<RouteProblem, "basePrice" | "startValue" | "sales"> & {
+      signal: AbortSignal;
+    },
   ) {
     const names = new Set([
       ...materialsFor(item.category!, item.itemLevel ?? 0),
@@ -320,28 +534,12 @@ export const useProfitCraft = createGlobalState(() => {
         goals: goals.map((goal) => ({ ...goal, affix: undefined })),
         start,
         lowest,
-        basePrice,
+        ...money,
+        effort: EFFORT,
         prices,
       },
       signal,
     );
-  }
-
-  function withMoney(
-    plan: CraftPlan,
-    item: ParsedItem,
-    ownValue: number,
-  ): CraftPlan {
-    if (!plan.route) return { ...plan, cost: undefined, profit: undefined };
-    const cost =
-      plan.route.cost + socketsToAdd(item) * (priceOf(ARTIFICER)?.value ?? 0);
-    // The item can be sold if the craft doesn't use it
-    const lost = plan.route.startsOver ? 0 : ownValue;
-    return {
-      ...plan,
-      cost,
-      profit: plan.revenue == null ? undefined : plan.revenue - cost - lost,
-    };
   }
 
   return {
@@ -353,16 +551,29 @@ export const useProfitCraft = createGlobalState(() => {
     planAnew,
     selectPlan,
     stop,
+    recipes,
+    loadRecipes,
+    recipesChecked,
+    recipesError,
+    isSearching,
+    findRecipes,
+    stopRecipes,
+    selectRecipe,
   };
 });
 
-async function priceFinished(
-  item: ParsedItem,
-  goals: TargetGoal[],
-  signal: AbortSignal,
-) {
-  await waitForSpareRequests(signal);
-  return autoPriceItem(finishedItem(item, goals), { signal, maxSearches: 2 });
+function newPlan(target: CraftTarget & { strategy: Strategy }): CraftPlan {
+  const { strategy, goals } = target;
+  return {
+    strategy,
+    goals,
+    reached: reachedBy(target),
+    rungs: rungsOf(goals),
+  };
+}
+
+function reachedBy({ goals, start }: CraftTarget): boolean[] {
+  return goals.map((_, idx) => ((start.hits >> idx) & 1) === 1);
 }
 
 export function socketsToAdd({ augmentSockets }: ParsedItem): number {
@@ -376,9 +587,10 @@ function planToFollow(
 ): CraftPlan | undefined {
   const isSame =
     item?.info.refName === next.info.refName &&
-    item.itemLevel === next.itemLevel;
+    // Any of the bases of a batch, better ones too
+    (next.itemLevel ?? 0) >= (item.itemLevel ?? 0);
   const plan = plans[selected];
-  return isSame && plan?.quote ? plan : undefined;
+  return isSame && plan?.route !== undefined ? plan : undefined;
 }
 
 function mostProfitable(plans: CraftPlan[]): number {

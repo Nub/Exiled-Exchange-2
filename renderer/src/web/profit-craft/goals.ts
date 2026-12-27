@@ -1,7 +1,7 @@
 import type { ItemCategory, ParsedItem } from "@/parser";
 import { ItemRarity } from "@/parser";
 import type { ParsedModifier } from "@/parser/advanced-mod-desc";
-import { MARTIAL_WEAPON } from "@/parser/meta";
+import { ARMOUR, MARTIAL_WEAPON } from "@/parser/meta";
 import { EXPLICIT_MOD_TYPES, ModifierType } from "@/parser/modifiers";
 import {
   BuildTag,
@@ -11,7 +11,7 @@ import {
 } from "@/web/price-check/auto-price/stat-desirability";
 import { cheapestRoute, PriceOf } from "./bench";
 import { essenceModsFor } from "./essence-mods";
-import { boneFor, DESECRATED_LEVEL } from "./materials";
+import { bonesFor, DESECRATED_LEVEL } from "./materials";
 import type { ModFamily, ModPool, ModTier, Side } from "./mod-pools";
 import { PERFECT_ESSENCES } from "./perfect-essences";
 import {
@@ -41,6 +41,8 @@ export interface Affix {
 export interface TargetGoal extends CraftGoal {
   /** Item already has it */
   affix?: Affix;
+  /** How much buyers want it, compared to the others */
+  weight: number;
 }
 
 export interface CraftTarget {
@@ -60,10 +62,10 @@ const canonical = (ref: string) => ALIASES[ref] ?? ref;
 const PARTS_DEMAND: Array<[RegExp, number]> = [
   [/^#% to (Fire|Cold|Lightning) Resistance$/, 50],
   [/^#% to Chaos Resistance$/, 45],
-  [/^#% to (Fire|Cold|Lightning) and Chaos Resistances$/, 58],
+  [/^#% to (Fire|Cold|Lightning) and Chaos Resistances$/, 40],
   [/^#% to all Elemental Resistances$/, 55],
   [/^# to maximum Life$/, 65],
-  [/^# to maximum Energy Shield$/, 58],
+  [/^# to maximum Energy Shield$/, 40],
   [/^# to maximum Mana$/, 32],
   [/^# to all Attributes$/, 35],
   [/^# to (Strength|Dexterity|Intelligence)( and \w+)?$/, 22],
@@ -71,8 +73,8 @@ const PARTS_DEMAND: Array<[RegExp, number]> = [
     /^#% increased (Armour|Evasion Rating|Energy Shield|Armour and .+|Evasion and .+)$/,
     62,
   ],
-  [/^# to (Armour|Evasion Rating)$/, 45],
-  [/^Gain Deflection Rating equal to/, 55],
+  [/^# to (Armour|Evasion Rating)$/, 15],
+  [/^Gain Deflection Rating equal to/, 48],
   // Few builds use them
   [/^# to Level of all Trap Skills$/, 25],
 ];
@@ -88,6 +90,22 @@ const WEAPON_DEMAND: Array<[RegExp, number]> = [
   [/^#% to Critical Damage Bonus$/, 58],
   [/^# to Level of all \w+ Skills$/, 80],
 ];
+const DEFENCE =
+  /^#% increased (Armour|Evasion|Energy Shield)( Rating)?( and .+)?$|^# to (Armour|Evasion Rating|maximum Energy Shield)$/;
+// Armour is bought for its defences first, and then for resistances
+const ARMOUR_DEMAND: Array<[RegExp, number]> = [
+  [/^#% increased (Armour|Evasion|Energy Shield)( Rating| and .+)?$/, 90],
+  [DEFENCE, 86],
+  [/^# to maximum Life$/, 62],
+  [/^# to Spirit$/, 66],
+  [/^# to Level of all Minion Skills$/, 48],
+  [/Reservation Efficiency/, 45],
+  [/^#% (increased|faster start of) Energy Shield Recharge/, 45],
+];
+const DEMAND_ON: Array<[Iterable<ItemCategory>, Array<[RegExp, number]>]> = [
+  [MARTIAL_WEAPON, WEAPON_DEMAND],
+  [ARMOUR, ARMOUR_DEMAND],
+];
 
 const SKILL_LEVEL =
   /^# to Level of all (?:\w+ )?(Spell|Minion|Trap|Melee|Projectile) Skills$/;
@@ -98,27 +116,35 @@ interface Demand {
   elements: ElementTag[];
   /** Kind of skills that get more levels */
   skills?: string;
+  isDefence: boolean;
 }
 
 export function demandFor(
   family: ModFamily,
   category: ItemCategory | undefined,
 ): Demand {
+  const isArmour = category != null && ARMOUR.has(category);
+  const rules = [
+    ...DEMAND_ON.filter(([on]) => new Set(on).has(category!)).flatMap(
+      ([, demand]) => demand,
+    ),
+    ...PARTS_DEMAND,
+  ];
   const all = family.refs.map((ref) => {
     const info = statDesirability(canonical(ref), category);
-    const rules =
-      category && MARTIAL_WEAPON.has(category)
-        ? [...WEAPON_DEMAND, ...PARTS_DEMAND]
-        : PARTS_DEMAND;
     return {
       ...info,
       weight: rules.find(([match]) => match.test(ref))?.[1] ?? info.weight,
       skills: ref.match(SKILL_LEVEL)?.[1],
+      isDefence: isArmour && DEFENCE.test(ref),
     };
   });
   const best = all.reduce((a, b) => (b.weight > a.weight ? b : a));
-  // Split between two stats, so neither can be high
-  return all.length > 1 ? { ...best, weight: best.weight * 0.65 } : best;
+  if (all.length < 2 || all.every(({ isDefence }) => isDefence)) return best;
+  // Split between two stats, so neither can be high. With defences it's still
+  // one of the three prefixes that make up a good base.
+  const factor = all.some(({ isDefence }) => isDefence) ? 0.78 : 0.65;
+  return { ...best, weight: best.weight * factor };
 }
 
 /** How well the modifier works together with the rest */
@@ -145,6 +171,15 @@ function fitWith(
     others.some(({ skills }) => skills && skills !== demand.skills)
   ) {
     factor *= 0.25;
+  }
+
+  // Gloves are either for attacks or for defence
+  const isAttack = ({ builds }: Demand) => builds.includes("attack");
+  if (
+    (demand.isDefence && others.some(isAttack)) ||
+    (isAttack(demand) && others.some(({ isDefence }) => isDefence))
+  ) {
+    factor *= 0.6;
   }
 
   if (demand.elements.length !== 1) return factor;
@@ -277,6 +312,8 @@ export interface TargetOptions {
 
 interface Candidate {
   goal: TargetGoal;
+  /** Rare modifiers are left for those who already have them, 1 is common */
+  ease: number;
   demand: Demand;
   groups: number[];
 }
@@ -286,6 +323,8 @@ const RESISTANCE = /^#% to (Fire|Cold|Lightning) Resistance$/;
 const ESSENCE_GROUP = -1;
 const MIN_KEEPER_VALUE = 30;
 const MIN_DEMAND = 28;
+/** Chance to be added by an orb */
+const COMMON = 0.02;
 
 /** Modifiers of the item worth building on, the best first */
 export function keepersOf(item: ParsedItem, affixes: Affix[]): Affix[] {
@@ -350,8 +389,10 @@ export function chooseTarget(
         minLevel: Math.min(affix.level, good),
         source: family.lich ? "desecrated" : "pool",
         affix,
+        weight: demandFor(family, category).weight,
       },
       demand: demandFor(family, category),
+      ease: 1,
       groups: [family.group],
     });
   }
@@ -361,8 +402,12 @@ export function chooseTarget(
     ...essenceCandidates(item, pool, priceOf),
     ...desecratedCandidates(item, pool, priceOf),
   ];
-  while (chosen.length < size) {
-    const best = candidates
+  // Buyers look for both, and an item with only prefixes wastes its suffixes
+  const isBalanced = ({ goal: { side } }: Candidate) =>
+    chosen.filter(({ goal }) => goal.side === side).length <
+    Math.ceil(size / 2);
+  const bestOf = (some: Candidate[]) =>
+    some
       .filter(
         ({ goal, groups }) =>
           free[goal.side] > 0 &&
@@ -377,6 +422,7 @@ export function chooseTarget(
         candidate,
         score:
           candidate.demand.weight *
+          candidate.ease *
           fitWith(
             candidate.demand,
             chosen.map(({ demand }) => demand),
@@ -388,6 +434,8 @@ export function chooseTarget(
         (a, b) => (!a || b.score > a.score ? b : a),
         undefined,
       );
+  while (chosen.length < size) {
+    const best = bestOf(candidates.filter(isBalanced)) ?? bestOf(candidates);
     if (!best) break;
     take(best.candidate);
   }
@@ -398,11 +446,20 @@ export function chooseTarget(
 }
 
 /** Lowest level that is still good */
-function goodLevel(family: ModFamily, itemLevel: number, depth: number) {
+function goodLevel(family: ModFamily, itemLevel: number, accepted: number) {
   const tiers = tiersFor(family, itemLevel);
   if (!tiers.length) return family.tiers[family.tiers.length - 1][0];
+  // One level less is a different price range
+  const isSkillLevel = family.refs.some((ref) => SKILL_LEVEL.test(ref));
+  const depth = isSkillLevel ? Math.max(0, accepted - 1) : accepted;
   // The worst ones are never good, some modifiers have only a few
   return tiers[Math.min(depth, Math.ceil((tiers.length - 1) / 2))][0];
+}
+
+function weightOf(family: ModFamily, itemLevel: number, minLevel = 0) {
+  return tiersFor(family, itemLevel)
+    .filter(([level]) => level >= minLevel)
+    .reduce((sum, [, weight]) => sum + weight, 0);
 }
 
 function poolCandidates(
@@ -411,18 +468,30 @@ function poolCandidates(
   depth: number,
 ): Candidate[] {
   const itemLevel = item.itemLevel ?? 0;
+  const totalOf = (side: Side) =>
+    pool.families
+      .filter((family) => !family.lich && family.side === side)
+      .reduce((sum, family) => sum + weightOf(family, itemLevel), 0);
+  const total = { prefix: totalOf("prefix"), suffix: totalOf("suffix") };
   return pool.families
     .filter((family) => !family.lich && tiersFor(family, itemLevel).length > 0)
-    .map((family) => ({
-      goal: {
-        side: family.side,
-        families: [family],
-        minLevel: goodLevel(family, itemLevel, depth),
-        source: "pool" as const,
-      },
-      demand: demandFor(family, item.category),
-      groups: [family.group],
-    }));
+    .map((family) => {
+      const demand = demandFor(family, item.category);
+      const minLevel = goodLevel(family, itemLevel, depth);
+      const chance = weightOf(family, itemLevel, minLevel) / total[family.side];
+      return {
+        goal: {
+          side: family.side,
+          families: [family],
+          minLevel,
+          source: "pool" as const,
+          weight: demand.weight,
+        },
+        demand,
+        ease: Math.min(1, (chance / COMMON) ** 0.25),
+        groups: [family.group],
+      };
+    });
 }
 
 /** Modifiers that only essences can add */
@@ -446,15 +515,18 @@ function essenceCandidates(
       refs: [mod.ref],
       tiers: [[mod.level, 0, ...mod.rolls.flat()]],
     };
+    const demand = demandFor(family, item.category);
     return {
       goal: {
         side: mod.side,
         families: [family],
         minLevel: mod.level,
         source: "essence",
+        weight: demand.weight,
         perfectEssence: essenceSource(mod.essence, priceOf),
       },
-      demand: demandFor(family, item.category),
+      demand,
+      ease: 1,
       groups: [ESSENCE_GROUP],
     };
   });
@@ -467,7 +539,7 @@ function desecratedCandidates(
 ): Candidate[] {
   if (
     (item.itemLevel ?? 0) < DESECRATED_LEVEL ||
-    !priceOf(boneFor(item.category!))
+    !bonesFor(item.category!).some(({ name }) => priceOf(name))
   ) {
     return [];
   }
@@ -487,8 +559,10 @@ function desecratedCandidates(
         families: good.map(({ family }) => family),
         minLevel: DESECRATED_LEVEL,
         source: "desecrated" as const,
+        weight: byDemand[0].demand.weight,
       },
       demand: byDemand[0].demand,
+      ease: 1,
       groups: good.map(({ family }) => family.group),
     };
   });
@@ -594,6 +668,9 @@ export function stateOf(
     if (idx !== -1) {
       start.hits |= 1 << idx;
       if (affix.fractured) start.locked |= 1 << idx;
+      else if (affix.desecrated && goals[idx].source === "pool") {
+        start.goodDesecrated = true;
+      }
       reached.set(affix, idx);
     } else {
       start.junk[affix.side] += 1;
