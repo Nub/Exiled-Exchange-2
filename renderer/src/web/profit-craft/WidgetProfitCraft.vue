@@ -7,96 +7,9 @@
   >
     <div
       class="widget-default-style flex min-h-0 flex-col gap-2 overflow-y-auto p-2 text-gray-100"
-      :style="{ width: '28rem', maxHeight: '70vh' }"
+      :style="{ width: '32rem', maxHeight: '80vh' }"
     >
-      <section>
-        <div class="flex items-baseline gap-2">
-          <h2 class="text-gray-400">{{ t(":item_title") }}</h2>
-          <button
-            v-if="advice?.state === 'pricing'"
-            :class="$style.btn"
-            class="ml-auto"
-            @click="stop"
-          >
-            <i class="fas fa-stop"></i> {{ t(":stop") }}
-          </button>
-        </div>
-        <div v-if="!advice" class="text-gray-500">
-          {{ t(":item_hint", [config.hotkey ?? t(":no_hotkey")]) }}
-        </div>
-        <template v-else>
-          <div class="truncate">{{ advice.name }}</div>
-          <div v-if="advice.problem" class="text-orange-400">
-            {{ t(`:problem_${advice.problem}`) }}
-          </div>
-          <div v-if="advice.error" class="rounded bg-orange-800 px-1">
-            {{ advice.error }}
-          </div>
-          <div v-if="advice.base" class="text-gray-400">
-            {{ t(":as_is") }}:
-            {{
-              advice.base.estimate
-                ? noteText(advice.base.estimate.fair)
-                : t(":unknown")
-            }}
-          </div>
-          <div v-if="advice.state === 'pricing'" class="text-gray-500">
-            {{ t(":pricing", [advice.progress.done, advice.progress.total]) }}
-          </div>
-          <div v-else-if="advice.state === 'stopped'" class="text-gray-500">
-            {{ t(":stopped") }}
-          </div>
-          <div v-if="verdict" data-qa="verdict">{{ verdict }}</div>
-          <div
-            v-if="advice.base && !advice.base.estimate && advice.crafts.length"
-            class="text-sm text-orange-400"
-          >
-            {{ t(":base_unknown") }}
-          </div>
-
-          <table v-if="advice.crafts.length" class="w-full table-fixed">
-            <thead class="text-left text-gray-500">
-              <tr>
-                <th class="font-normal">{{ t(":craft") }}</th>
-                <th class="w-20 font-normal">{{ t(":cost") }}</th>
-                <th class="w-20 font-normal">{{ t(":sells_for") }}</th>
-                <th class="w-20 font-normal">{{ t(":profit") }}</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr
-                v-for="craft in advice.crafts"
-                :key="craft.essence"
-                class="border-t border-gray-700"
-              >
-                <td>
-                  <div class="truncate">{{ nameOf(craft.essence) }}</div>
-                  <div class="truncate text-sm text-gray-500">
-                    {{ craft.modText }}
-                  </div>
-                </td>
-                <td>{{ money(craft.route.cost) }}</td>
-                <td
-                  :class="{
-                    'text-orange-400': isUncertain(craft),
-                  }"
-                  :title="isUncertain(craft) ? t(':low_confidence') : undefined"
-                >
-                  {{ noteText(craft.sellFor) }}
-                </td>
-                <td :class="profitClass(craft.profit)">
-                  {{ money(craft.profit) }}
-                </td>
-              </tr>
-            </tbody>
-          </table>
-          <ol v-if="bestCraft" :class="$style.steps">
-            <li v-for="step in essenceSteps(bestCraft)" :key="step">
-              {{ step }}
-            </li>
-          </ol>
-        </template>
-      </section>
+      <crafting-guide :hotkey="config.hotkey" />
 
       <section class="border-t border-gray-600 pt-2">
         <div class="flex items-baseline gap-2">
@@ -197,15 +110,13 @@ export default {
 
 <script setup lang="ts">
 import { computed, inject, shallowRef, watch } from "vue";
-import { ITEM_BY_REF } from "@/assets/data";
 import { useI18nNs } from "@/web/i18n";
 import { Host } from "@/web/background/IPC";
-import { displayRounding, usePoeninja } from "@/web/background/Prices";
-import type { NotePrice } from "@/web/price-check/auto-price";
 import type { WidgetManager } from "../overlay/interfaces.js";
 import type { BenchCraft, Route } from "./bench.js";
-import type { EssenceCraft } from "./essence-craft.js";
+import { money, nameOf } from "./format.js";
 import { useProfitCraft } from "./profit-craft.js";
+import CraftingGuide from "./CraftingGuide.vue";
 import Widget from "../overlay/Widget.vue";
 
 const props = defineProps<{
@@ -214,8 +125,7 @@ const props = defineProps<{
 
 const wm = inject<WidgetManager>("wm")!;
 const { t } = useI18nNs("profit_craft");
-const { autoCurrency } = usePoeninja();
-const { advice, benchCrafts, pricesUpdatedAt, refreshPrices, checkItem, stop } =
+const { benchCrafts, pricesUpdatedAt, refreshPrices, checkItem } =
   useProfitCraft();
 
 const selected = shallowRef<string | null>(null);
@@ -235,43 +145,8 @@ const updatedText = computed(() =>
   }),
 );
 
-const bestCraft = computed(() => {
-  const best = advice.value?.crafts[0];
-  return best && best.profit > 0 ? best : undefined;
-});
-
-const verdict = computed(() => {
-  if (advice.value?.state !== "done" || !advice.value.base) return undefined;
-  if (bestCraft.value) return t(":best", [nameOf(bestCraft.value.essence)]);
-  return advice.value.crafts.length ? t(":no_profit") : t(":nothing_similar");
-});
-
 function toggle(craft: BenchCraft) {
   selected.value = selected.value === craft.output ? null : craft.output;
-}
-
-function nameOf(refName: string) {
-  return ITEM_BY_REF("ITEM", refName)?.[0].name ?? refName;
-}
-
-function money(divines: number) {
-  const { min, currency } = autoCurrency(Math.abs(divines));
-  const amount = displayRounding(min);
-  const sign = divines < 0 && amount !== "0" ? "-" : "";
-  return `${sign}${amount} ${currency === "exalted" ? "ex" : currency}`;
-}
-
-function noteText({ amount, currency }: NotePrice) {
-  const short = { exalted: "ex", chaos: "chaos", divine: "div" }[currency];
-  return `${amount} ${short}`;
-}
-
-function profitClass(profit: number) {
-  return profit > 0 ? "text-green-400" : "text-red-400";
-}
-
-function isUncertain(craft: EssenceCraft) {
-  return craft.quote.estimate!.confidence === "low";
 }
 
 function routeSteps({ buy, count, cost, path }: Route, batch: number) {
@@ -298,17 +173,6 @@ function benchSteps(craft: BenchCraft) {
   ];
 }
 
-function essenceSteps(craft: EssenceCraft) {
-  return [
-    ...routeSteps(craft.route, 1),
-    t(":step_use", [nameOf(craft.essence), craft.modText]),
-    t(":step_list", [
-      noteText(craft.sellFor),
-      noteText(craft.quote.estimate!.patient),
-    ]),
-  ];
-}
-
 Host.onEvent("MAIN->CLIENT::item-text", (e) => {
   if (e.target !== "profit-craft") return;
   if (props.config.wmWants === "hide") {
@@ -319,14 +183,6 @@ Host.onEvent("MAIN->CLIENT::item-text", (e) => {
 </script>
 
 <style lang="postcss" module>
-.btn {
-  @apply whitespace-nowrap rounded bg-gray-800 px-2 py-1 leading-none;
-
-  &:hover {
-    @apply bg-gray-700;
-  }
-}
-
 .steps {
   @apply list-decimal py-1 pl-6 text-gray-300;
 }

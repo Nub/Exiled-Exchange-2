@@ -1,4 +1,4 @@
-import { ItemCategory } from "@/parser";
+import { ItemCategory, ParsedItem } from "@/parser";
 import {
   ACCESSORY,
   ARMOUR,
@@ -177,3 +177,19 @@ export const enhancementMod = (
   category: ItemCategory,
   ref: string,
 ): EssenceMod => mod("Enhancement", [category], ref, [ENHANCEMENT_ROLL]);
+
+/** Greater Essences that can be used on this base */
+export function essenceModsFor(item: ParsedItem): EssenceMod[] {
+  const { category, itemLevel = 0 } = item;
+  if (!category) return [];
+
+  const mods = ESSENCE_MODS.filter((mod) => mod.categories.has(category));
+  const defences = [
+    item.armourAR && "AR",
+    item.armourEV && "EV",
+    item.armourES && "ES",
+  ].filter(Boolean);
+  const enhancement = ENHANCEMENT_REFS[defences.join("+")];
+  if (enhancement) mods.push(enhancementMod(category, enhancement));
+  return mods.filter((mod) => itemLevel >= mod.level);
+}
