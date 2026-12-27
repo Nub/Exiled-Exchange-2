@@ -51,6 +51,7 @@ export interface PriceCheckWidget extends Widget {
   requestPricePrediction: boolean;
   builtinBrowser: boolean;
   defaultAllSelected: boolean;
+  autoSelectStats: boolean;
   itemHoverTooltip: "off" | "keybind" | "always";
   alwaysShowTier: boolean;
   coreCurrency: "exalted" | "chaos";

@@ -712,6 +712,14 @@ function upgradeConfig(_config: Config): Config {
     config.configVersion = 37;
   }
 
+  {
+    // Not tied to `configVersion`, so it can't clash with upstream versions
+    const priceCheck = config.widgets.find(
+      (w) => w.wmType === "price-check",
+    ) as widget.PriceCheckWidget;
+    priceCheck.autoSelectStats ??= true;
+  }
+
   /* eslint-enable */
 
   return config as unknown as Config;

@@ -86,6 +86,7 @@ import { apiToSatisfySearch, getTradeEndpoint } from "./trade/common";
 import PriceTrend from "./trends/PriceTrend.vue";
 import FiltersBlock from "./filters/FiltersBlock.vue";
 import { createPresets } from "./filters/create-presets";
+import { presetOptionsFromConfig } from "./filters/preset-options";
 import PricePrediction from "./price-prediction/PricePrediction.vue";
 import StackValue from "./stack-value/StackValue.vue";
 import FilterName from "./filters/FilterName.vue";
@@ -162,22 +163,13 @@ export default defineComponent({
           presets.value != null ? itemFilters.value.trade.currency : null;
 
         presets.value = createPresets(item, {
-          league: leagues.selectedId.value!,
-          collapseListings: widget.value.collapseListings,
-          activateStockFilter: widget.value.activateStockFilter,
-          searchStatRange: widget.value.searchStatRange,
-          useEn:
-            (AppConfig().language === "cmn-Hant" &&
-              AppConfig().realm === "pc-ggg") ||
-            AppConfig().preferredTradeSite === "www",
+          ...presetOptionsFromConfig(leagues.selectedId.value!),
           currency:
             prevItem &&
             item.info.namespace === prevItem.info.namespace &&
             item.info.refName === prevItem.info.refName
               ? prevCurrency
               : widget.value.defaultCurrency,
-          listingType: widget.value.listingType,
-          defaultAllSelected: widget.value.defaultAllSelected,
         });
 
         if (

@@ -11,6 +11,8 @@
       <trade-links v-if="list" :get-link="makeTradeLink" />
     </div>
 
+    <suggested-price v-if="list" :results="fetchedResults" />
+
     <div class="layout-column overflow-y-auto overflow-x-hidden">
       <table class="table-stripped w-full">
         <thead>
@@ -146,6 +148,7 @@ import ItemQuickPrice from "@/web/ui/ItemQuickPrice.vue";
 import OnlineFilter from "./OnlineFilter.vue";
 import TradeLinks from "./TradeLinks.vue";
 import TradeItem from "./TradeItem.vue";
+import SuggestedPrice from "./SuggestedPrice.vue";
 import { useTradeApi } from "./trade-api";
 import { GEM, GRANTS_REAL_SKILL } from "@/parser/meta";
 import ItemSumPrice from "@/web/ui/ItemSumPrice.vue";
@@ -161,6 +164,7 @@ export default defineComponent({
     ItemQuickPrice,
     ItemSumPrice,
     OnlineFilter,
+    SuggestedPrice,
     TradeLinks,
     TradeItem,
     UiErrorBox,
@@ -230,6 +234,9 @@ export default defineComponent({
     return {
       t,
       list: searchResult,
+      fetchedResults: computed(() =>
+        slowdown.isReady.value ? groupedResults.value : [],
+      ),
       groupedResults: computed(() => {
         if (!slowdown.isReady.value) {
           return Array<undefined>(SHOW_RESULTS);

@@ -557,8 +557,11 @@ export interface PricingResult {
   level?: string;
   gemSockets?: number;
   relativeDate: string;
+  indexed: string;
   priceAmount: number;
+  /** Shortened for display */
   priceCurrency: string;
+  priceCurrencyId: string;
   priceCurrencyRank?: number;
   normalizedPrice?: string;
   normalizedPriceCurrency?: CoreCurrency;
@@ -1295,14 +1298,17 @@ const cache = new Cache();
 export async function requestTradeResultList(
   body: TradeRequest,
   leagueId: string,
+  opts?: { waitInQueue?: boolean },
 ): Promise<SearchResult> {
   let data = cache.get<SearchResult>([body, leagueId]);
 
   if (!data) {
-    preventQueueCreation([
-      { count: 1, limiters: RATE_LIMIT_RULES.SEARCH },
-      { count: 1, limiters: RATE_LIMIT_RULES.FETCH },
-    ]);
+    if (!opts?.waitInQueue) {
+      preventQueueCreation([
+        { count: 1, limiters: RATE_LIMIT_RULES.SEARCH },
+        { count: 1, limiters: RATE_LIMIT_RULES.FETCH },
+      ]);
+    }
 
     await RateLimiter.waitMulti(RATE_LIMIT_RULES.SEARCH);
 
@@ -1379,23 +1385,19 @@ export async function requestResults(
       console.error(e);
     }
 
+    const priceCurrencyId = result.listing.price?.currency ?? "no price";
+    let priceCurrency = priceCurrencyId;
     let priceCurrencyRank: PricingResult["priceCurrencyRank"];
-    if (
-      result.listing.price?.currency &&
-      result.listing.price.currency in CONVERT_CURRENCY
-    ) {
-      result.listing.price.currency =
-        CONVERT_CURRENCY[result.listing.price.currency];
-      if (result.listing.price.currency[0] === "G") {
+    if (priceCurrencyId in CONVERT_CURRENCY) {
+      priceCurrency = CONVERT_CURRENCY[priceCurrencyId];
+      if (priceCurrency[0] === "G") {
         priceCurrencyRank = 2;
-      } else if (result.listing.price.currency[0] === "P") {
+      } else if (priceCurrency[0] === "P") {
         priceCurrencyRank = 3;
       }
     }
 
-    const query = getCurrencyDetailsId(
-      result.listing.price?.currency ?? "no price",
-    );
+    const query = getCurrencyDetailsId(priceCurrencyId);
     const normalizedCurrency = cachedCurrencyByQuery(
       query,
       result.listing.price?.amount ?? 0,
@@ -1431,8 +1433,10 @@ export async function requestResults(
         DateTime.fromISO(result.listing.indexed).toRelative({
           style: "short",
         }) ?? "",
+      indexed: result.listing.indexed,
       priceAmount: result.listing.price?.amount ?? 0,
-      priceCurrency: result.listing.price?.currency ?? "no price",
+      priceCurrency,
+      priceCurrencyId,
       priceCurrencyRank,
       normalizedPrice,
       normalizedPriceCurrency,
