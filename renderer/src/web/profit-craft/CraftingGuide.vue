@@ -20,6 +20,9 @@
     <template v-else>
       <div class="flex gap-2">
         <span class="truncate">{{ advice.name }}</span>
+        <span v-if="advice.exceptional" class="text-gray-400">{{
+          t(`:exceptional_${advice.exceptional}`)
+        }}</span>
         <span v-if="advice.own" class="ml-auto whitespace-nowrap text-gray-400">
           {{ t(":own_value") }}:
           {{
@@ -102,7 +105,9 @@
           }}</span>
         </div>
         <div>
-          <div class="text-gray-400">{{ t(":target_mods") }}</div>
+          <div class="text-gray-400">
+            {{ t(plan.strategy === "magic" ? ":target_any" : ":target_mods") }}
+          </div>
           <ul class="leading-tight">
             <li v-for="(goal, idx) in plan.goals" :key="idx" class="flex gap-2">
               <i
@@ -286,7 +291,14 @@ const verdict = computed(() => {
 });
 
 const results = computed(() => {
-  const { route, goals } = plan.value!;
+  const { route, goals, strategy } = plan.value!;
+  if (strategy === "magic") {
+    return route!.results.map(({ chance, count, price }) =>
+      price > 0
+        ? t(":result_magic", [percent(chance), money(price), count])
+        : t(":result_dropped", [percent(chance)]),
+    );
+  }
   return route!.results.map(({ chance, count, price }) =>
     price > 0
       ? t(":result_sold", [percent(chance), money(price), count, goals.length])
@@ -300,6 +312,7 @@ const shopping = computed(() =>
 
 const finishing = computed(() => {
   const { item } = advice.value!;
+  if (plan.value!.strategy === "magic") return [t(":finish_magic")];
   const lines: string[] = [];
   if ((item!.quality ?? 0) < 20) {
     const currency = qualityCurrencyFor(item!.category!);
@@ -386,9 +399,13 @@ function chanceText({ action, chance, hopeFor, fillsSlot }: PlanStep): string {
   }
   if (action.kind === "fracture") return t(":chance_fractured", [odds]);
 
-  const goals = [
-    ...new Set(hopeFor.map((idx) => shortGoalText(plan.value!.goals[idx]))),
-  ].join(t(":or"));
+  const names = new Set(
+    hopeFor.map((idx) => shortGoalText(plan.value!.goals[idx])),
+  );
+  const goals =
+    plan.value!.strategy === "magic" && names.size > 1
+      ? t(":wanted_any")
+      : [...names].join(t(":or"));
   if (!goals) return isSure ? t(":sure_slot") : t(":chance_slot", [odds]);
   if (fillsSlot) {
     return isSure ? t(":sure_slot") : t(":chance_goal_or_slot", [odds, goals]);

@@ -16,14 +16,24 @@ import {
   ESSENCE_MODS,
   essenceModsFor,
 } from "@/web/profit-craft/essence-mods";
-import { affixesOf, chooseTarget, keepersOf } from "@/web/profit-craft/goals";
+import {
+  affixesOf,
+  chooseMagicTarget,
+  chooseTarget,
+  keepersOf,
+} from "@/web/profit-craft/goals";
 import { materialsFor } from "@/web/profit-craft/materials";
 import { modPoolOf } from "@/web/profit-craft/mod-pools";
 import { PERFECT_ESSENCES } from "@/web/profit-craft/perfect-essences";
 import { findRoute } from "@/web/profit-craft/plan";
 import { useProfitCraft } from "@/web/profit-craft/profit-craft";
-import { RECIPE_BASES, whiteBase } from "@/web/profit-craft/recipe-bases";
-import { rungsOf, salesOf } from "@/web/profit-craft/sales";
+import {
+  basesFor,
+  isAsGoodAs,
+  RECIPE_KINDS,
+  whiteBase,
+} from "@/web/profit-craft/recipe-bases";
+import { magicSalesOf, rungsOf, salesOf } from "@/web/profit-craft/sales";
 import {
   asBase,
   finishedItem,
@@ -367,13 +377,13 @@ Item Level: 79
     expect(weak.behind).toBeCloseTo(0.27);
 
     const onBase = (refName: string) =>
-      weakBaseOf(whiteBase(refName)!)?.better ?? null;
+      weakBaseOf(whiteBase({ refName })!)?.better ?? null;
     expect(weakBaseOf(parse(CHEST))).toBeUndefined();
     expect(onBase("Assassin Garb")).toBeNull();
     expect(onBase("Vaal Wraps")).toBeNull();
     expect(onBase("Elegant Wraps")).toEqual(["Secured Wraps", "Vaal Wraps"]);
     expect(onBase("Gold Ring")).toBeNull();
-    for (const refName of RECIPE_BASES) {
+    for (const { refName } of basesFor("rare")) {
       expect(onBase(refName), refName).toBeNull();
     }
   });
@@ -384,6 +394,60 @@ Item Level: 79
       "augment",
       "greater-essence",
     ]);
+  });
+});
+
+describe("magic bases", () => {
+  const sides = (goals: Array<{ side: string }>) => goals.map((g) => g.side);
+
+  it("have only the best tier of the most wanted modifiers", async () => {
+    const amulet = whiteBase({ refName: "Gold Amulet" })!;
+    const { goals } = chooseMagicTarget(amulet, (await modPoolOf(amulet))!);
+    expect(sides(goals)).toEqual([
+      "prefix",
+      "prefix",
+      "prefix",
+      "suffix",
+      "suffix",
+      "suffix",
+    ]);
+    const refs = goals.map(({ families }) => families[0].refs.join());
+    expect(refs.join()).toMatch(/Spirit/);
+    expect(refs.join()).toMatch(/Level of all/);
+  });
+
+  it("sell for more with a prefix and a suffix", async () => {
+    const amulet = whiteBase({ refName: "Gold Amulet" })!;
+    const { goals } = chooseMagicTarget(amulet, (await modPoolOf(amulet))!);
+    const singles = [4, 2, undefined, 6, 1, 1].map((price, idx) => ({
+      hits: 1 << idx,
+      price,
+    }));
+    const sales = magicSalesOf(goals, [
+      ...singles,
+      { hits: 0b001001, price: 30 },
+    ]);
+    expect(sales[0]).toBe(0);
+    expect(sales[0b000001]).toBe(4);
+    expect(sales[0b001001]).toBeCloseTo(30);
+    // Three times the sum, same as for the best pair
+    expect(sales[0b010010]).toBeCloseTo(9);
+    // One that nobody buys adds nothing
+    expect(sales[0b001100]).toBe(6);
+  });
+
+  it("can be Exceptional, and those don't follow recipes for them if they aren't", () => {
+    const refName = "Sleek Jacket";
+    const plain = whiteBase({ refName })!;
+    const sockets = whiteBase({ refName, exceptional: "sockets" })!;
+    const quality = whiteBase({ refName, exceptional: "quality" })!;
+    expect(sockets.augmentSockets).toMatchObject({ normal: 2, current: 3 });
+    expect(quality.quality).toBeGreaterThan(20);
+
+    expect(isAsGoodAs(sockets, plain)).toBe(true);
+    expect(isAsGoodAs(plain, sockets)).toBe(false);
+    expect(isAsGoodAs(plain, quality)).toBe(false);
+    expect(isAsGoodAs(sockets, quality)).toBe(false);
   });
 });
 
@@ -501,6 +565,55 @@ describe("useProfitCraft", () => {
     expect(advice.value!.isFollowUp).toBe(false);
   });
 
+  it("turns white bases into magic ones to sell", async () => {
+    const { recipes, findRecipes, selectRecipe } = useProfitCraft();
+    vi.mocked(autoPriceItem).mockImplementation(async (item) => {
+      if (item.info.refName !== "Gold Amulet") return quote(null);
+      if (item.rarity === "Normal") return quote(1);
+      return quote(item.newMods.length > 1 ? 900 : 100);
+    });
+    vi.stubGlobal("localStorage", { setItem: vi.fn(), getItem: vi.fn() });
+    await findRecipes(["magic"]);
+    expect(recipes.value).toHaveLength(1);
+    const [recipe] = recipes.value;
+    expect(recipe).toMatchObject({
+      refName: "Gold Amulet",
+      plan: { strategy: "magic" },
+    });
+    for (const [item, opts] of vi.mocked(autoPriceItem).mock.calls) {
+      expect(item.rarity).not.toBe("Rare");
+      expect(opts).toMatchObject({ asBase: true });
+    }
+    const kinds = recipe.plan.route!.steps.map(({ action }) => action.kind);
+    expect(kinds[0]).toBe("transmute");
+    expect(["transmute", "augment", "annul"]).toEqual(
+      expect.arrayContaining(kinds),
+    );
+
+    selectRecipe(recipe);
+    vi.mocked(autoPriceItem).mockClear();
+    await checkItem(`Item Class: Amulets
+Rarity: Normal
+Gold Amulet
+--------
+Item Level: 83
+`);
+    expect(advice.value).toMatchObject({ state: "done", isFollowUp: true });
+    expect(autoPriceItem).not.toHaveBeenCalled();
+  });
+
+  it("doesn't waste searches on a base that nobody wants", async () => {
+    vi.mocked(autoPriceItem).mockResolvedValue(quote(1));
+    vi.stubGlobal("localStorage", { setItem: vi.fn(), getItem: vi.fn() });
+    const { recipes, findRecipes } = useProfitCraft();
+    await findRecipes(["magic"]);
+    expect(recipes.value).toEqual([]);
+    // The base, the best prefix, the best suffix and both together
+    expect(vi.mocked(autoPriceItem).mock.calls.length).toBeLessThanOrEqual(
+      3 * basesFor("magic").length,
+    );
+  });
+
   it("shows the plan even if the result can't be priced", async () => {
     mockPrices(null, null);
     await checkItem(MAGIC_BOOTS);
@@ -517,7 +630,7 @@ describe("useProfitCraft", () => {
       return quote(item.rarity === "Normal" ? 1 : 5000);
     });
     vi.stubGlobal("localStorage", { setItem: vi.fn(), getItem: vi.fn() });
-    await findRecipes();
+    await findRecipes(["rare"]);
     expect(localStorage.setItem).toHaveBeenCalled();
     expect(isSearching.value).toBe(false);
     expect(recipes.value.map(({ refName }) => refName)).toEqual([
@@ -576,9 +689,10 @@ describe("useProfitCraft", () => {
 
 describe("all kinds of gear", () => {
   it("has modifiers for every base of a recipe", async () => {
-    for (const refName of RECIPE_BASES) {
-      const pool = await modPoolOf(whiteBase(refName)!);
-      expect(pool, refName).toBeTruthy();
+    for (const base of RECIPE_KINDS.flatMap(basesFor)) {
+      const item = whiteBase(base);
+      expect(item, base.refName).toBeTruthy();
+      expect(await modPoolOf(item!), base.refName).toBeTruthy();
     }
   });
 

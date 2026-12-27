@@ -103,10 +103,11 @@ function updated(result: ParsedItem, item: ParsedItem) {
 export function finishedItem(
   item: ParsedItem,
   goals: TargetGoal[],
+  rarity: ItemRarity.Rare | ItemRarity.Magic = ItemRarity.Rare,
 ): ParsedItem {
   const result = withMods(
     item,
-    ItemRarity.Rare,
+    rarity,
     goals.flatMap(({ affix }) => affix?.modifier ?? []),
   );
   const taken = new Set(goals.flatMap(({ affix }) => affix?.family ?? []));

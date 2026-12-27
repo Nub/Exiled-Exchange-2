@@ -152,6 +152,20 @@ describe("solve", () => {
     expect(chance({ "Perfect Exalted Orb": 2000 })).toBeCloseTo(1 / 16);
   });
 
+  it("can add the best tier even if its level is too low for the orb", () => {
+    const start = rare({ junk: { prefix: 2, suffix: 3 } });
+    const solution = solve({
+      ...problem([goal(1)], start, {
+        "Perfect Exalted Orb": 1,
+        "Orb of Annulment": 50,
+      }),
+      itemLevel: 45,
+    });
+    const { outcomes } = solution.best(start)!;
+    const hit = outcomes.find(({ state }) => state.hits === 1)!;
+    expect(hit.chance).toBeCloseTo(1 / 4);
+  });
+
   it("knows how many modifiers are revealed after desecration", () => {
     const start = rare({ hits: 1, junk: { prefix: 2, suffix: 2 } });
     const goals = [goal(1), goal(11)];

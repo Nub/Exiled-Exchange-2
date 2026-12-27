@@ -12,10 +12,10 @@ import {
   NotePrice,
   PriceQuote,
 } from "@/web/price-check/auto-price";
-import { ITEM_BY_REF } from "@/assets/data";
 import { marketPriceOf as priceOf } from "../forge-bench/exchange";
 import {
   affixesOf,
+  chooseMagicTarget,
   chooseTarget,
   CraftTarget,
   keepersOf,
@@ -25,9 +25,25 @@ import {
 import { ARTIFICER, EXALTED, materialsFor } from "./materials";
 import { ModPool, modPoolOf } from "./mod-pools";
 import type { CraftRoute, RouteProblem } from "./plan";
-import { RECIPE_BASES, whiteBase } from "./recipe-bases";
+import {
+  basesFor,
+  Exceptional,
+  isAsGoodAs,
+  RecipeBase,
+  RecipeKind,
+  whiteBase,
+} from "./recipe-bases";
 import { findRouteInBackground } from "./route";
-import { Rung, rungsOf, salesOf } from "./sales";
+import { salePriceOf } from "./solver";
+import {
+  bestOfSidesFirst,
+  bestPairOf,
+  magicRungsOf,
+  magicSalesOf,
+  Rung,
+  rungsOf,
+  salesOf,
+} from "./sales";
 import {
   asBase,
   finishedItem,
@@ -39,13 +55,15 @@ import {
 const EFFORT = { step: 0.005, base: 0.1 };
 
 // The number changes together with the data that is saved
-const RECIPES_KEY = "profit-craft-recipes-1";
+const RECIPES_KEY = "profit-craft-recipes-2";
 interface SavedRecipes {
   league: string;
   recipes: Recipe[];
 }
 
-export type Strategy = "cheap" | "high_end";
+/** Magic items are sold as bases for others to craft on */
+export type Strategy = "cheap" | "high_end" | "magic";
+type PlannedTarget = CraftTarget & { strategy: Strategy };
 
 export interface CraftPlan {
   strategy: Strategy;
@@ -64,8 +82,7 @@ export interface CraftPlan {
 }
 
 /** Plan that starts with a white base, to be repeated */
-export interface Recipe {
-  refName: string;
+export interface Recipe extends RecipeBase {
   basePrice: number;
   plan: CraftPlan;
 }
@@ -76,6 +93,8 @@ export interface ItemAdvice {
   problem?: NotCraftableReason | "no_rates" | "no_goals" | "parse_error";
   error?: string;
   item?: ParsedItem;
+  /** A recipe was picked that needs bases like this */
+  exceptional?: Exceptional;
   /** Buyers want better bases */
   weakBase?: WeakBase;
   /** Price of the item as it is now */
@@ -97,7 +116,10 @@ export const useProfitCraft = createGlobalState(() => {
   let isPicked = false;
   let recipeController: AbortController | undefined;
   const recipes = shallowRef<Recipe[]>([]);
-  const recipesChecked = shallowRef<number | null>(null);
+  /** Null before the first search */
+  const recipesProgress = shallowRef<{ checked: number; total: number } | null>(
+    null,
+  );
   const recipesError = shallowRef<string>();
   const isSearching = shallowRef(false);
 
@@ -203,6 +225,10 @@ export const useProfitCraft = createGlobalState(() => {
   ) {
     isPicked = false;
     const targets = targetsFor(item, pool);
+    if (item.rarity === ItemRarity.Normal) {
+      const magic = magicTargetFor(item, pool);
+      if (magic.goals.length) targets.push(magic);
+    }
     if (!targets.length) {
       update({ problem: "no_goals" });
       return;
@@ -224,7 +250,13 @@ export const useProfitCraft = createGlobalState(() => {
     update({ basePrice });
 
     for (const [idx, target] of targets.entries()) {
-      const rungs = await priceRungs(item, plans[idx], rates, signal);
+      const rungs = await priceRungs(
+        item,
+        plans[idx],
+        basePrice,
+        rates,
+        signal,
+      );
       const plan = await withRoute({ ...plans[idx], rungs }, item, pool, {
         target,
         basePrice,
@@ -249,26 +281,44 @@ export const useProfitCraft = createGlobalState(() => {
   /** Trade searches for everything that the plan can end with */
   async function priceRungs(
     item: ParsedItem,
-    { goals, rungs }: CraftPlan,
+    { strategy, goals, rungs }: CraftPlan,
+    basePrice: number,
     rates: ExchangeRates,
     signal: AbortSignal,
   ): Promise<Rung[]> {
-    const priced: Rung[] = [];
-    for (const rung of rungs) {
+    const isMagic = strategy === "magic";
+    const withPrice = async (rung: Rung): Promise<Rung> => {
       await waitForSpareRequests(signal);
       const wanted = goals.filter((_, idx) => ((rung.hits >> idx) & 1) === 1);
-      const { estimate } = await autoPriceItem(finishedItem(item, wanted), {
-        signal,
-        maxSearches: 2,
-      });
+      const { estimate } = isMagic
+        ? await autoPriceItem(finishedItem(item, wanted, ItemRarity.Magic), {
+            signal,
+            asBase: true,
+          })
+        : await autoPriceItem(finishedItem(item, wanted), {
+            signal,
+            maxSearches: 2,
+          });
       signal.throwIfAborted();
-      priced.push({
+      return {
         ...rung,
         price: valueOf(estimate?.quick, rates),
         isUncertain: estimate?.confidence === "low",
-      });
+      };
+    };
+
+    let priced = rungs;
+    for (const [n, idx] of (isMagic
+      ? bestOfSidesFirst(goals)
+      : [...rungs.keys()]
+    ).entries()) {
+      priced = priced.with(idx, await withPrice(rungs[idx]));
+      // Buyers don't care for this base, so don't waste searches on the rest
+      const isWanted = priced.some(({ price = 0 }) => price > basePrice);
+      if (isMagic && n === 1 && !isWanted) return priced;
     }
-    return priced;
+    const pair = isMagic && bestPairOf(goals, priced);
+    return pair ? [...priced, await withPrice(pair)] : priced;
   }
 
   /** The target is the same, so nothing has to be priced again */
@@ -312,17 +362,20 @@ export const useProfitCraft = createGlobalState(() => {
   }
 
   /** Looks for bases to craft on again and again, the best recipe goes first */
-  async function findRecipes() {
+  async function findRecipes(kinds: RecipeKind[]) {
     stopRecipes();
     isSearching.value = true;
     recipeController = new AbortController();
     const { signal } = recipeController;
+    const jobs = kinds.flatMap((kind) =>
+      basesFor(kind).map((base) => ({ kind, base })),
+    );
     recipes.value = [];
-    recipesChecked.value = 0;
     recipesError.value = undefined;
+    recipesProgress.value = { checked: 0, total: jobs.length };
     try {
       queuePricesFetch();
-      for (const refName of RECIPE_BASES) {
+      for (const [idx, { kind, base }] of jobs.entries()) {
         await waitForSpareRequests(signal);
         signal.throwIfAborted();
         const rates = exchangeRates();
@@ -334,12 +387,12 @@ export const useProfitCraft = createGlobalState(() => {
           recipesError.value = "no_rates";
           break;
         }
-        const found = await recipesFor(refName, rates, signal);
+        const found = await recipesFor(base, kind, rates, signal);
         signal.throwIfAborted();
         recipes.value = [...recipes.value, ...found].sort(
           (a, b) => b.plan.profit! - a.plan.profit!,
         );
-        recipesChecked.value! += 1;
+        recipesProgress.value = { checked: idx + 1, total: jobs.length };
         saveRecipes();
       }
     } catch (e) {
@@ -349,22 +402,25 @@ export const useProfitCraft = createGlobalState(() => {
   }
 
   async function recipesFor(
-    refName: string,
+    base: RecipeBase,
+    kind: RecipeKind,
     rates: ExchangeRates,
     signal: AbortSignal,
   ): Promise<Recipe[]> {
-    const item = whiteBase(refName);
+    const item = whiteBase(base);
     const pool = item && (await modPoolOf(item));
     if (!pool) return [];
 
-    const base = await autoPriceItem(item, { signal, maxSearches: 1 });
+    const quote = await autoPriceItem(item, { signal, asBase: true });
     // Nobody sells it, so there is nothing to repeat
-    if (!base.estimate) return [];
-    const basePrice = priceOfBase(base, rates);
+    if (!quote.estimate) return [];
+    const basePrice = priceOfBase(quote, rates);
+    const targets =
+      kind === "rare" ? targetsFor(item, pool) : [magicTargetFor(item, pool)];
     const found: Recipe[] = [];
-    for (const target of targetsFor(item, pool)) {
+    for (const target of targets) {
       const plan = newPlan(target);
-      const rungs = await priceRungs(item, plan, rates, signal);
+      const rungs = await priceRungs(item, plan, basePrice, rates, signal);
       if (!rungs.some(({ price }) => price)) continue;
       const planned = await withRoute({ ...plan, rungs }, item, pool, {
         target,
@@ -373,7 +429,7 @@ export const useProfitCraft = createGlobalState(() => {
         signal,
       });
       if (planned.profit! > 0) {
-        found.push({ refName, basePrice, plan: planned });
+        found.push({ ...base, basePrice, plan: planned });
       }
     }
     return found;
@@ -407,26 +463,24 @@ export const useProfitCraft = createGlobalState(() => {
   }
 
   /** Items with this base follow the recipe from now on */
-  function selectRecipe({ refName, basePrice, plan }: Recipe) {
-    const item = whiteBase(refName)!;
+  function selectRecipe({ basePrice, plan, ...base }: Recipe) {
+    const item = whiteBase(base)!;
     stop();
     isPicked = true;
     advice.value = {
-      ...emptyAdvice(ITEM_BY_REF("ITEM", refName)![0].name),
+      ...emptyAdvice(item.info.name),
       item,
+      exceptional: base.exceptional,
       ownValue: basePrice,
       basePrice,
       plans: [plan],
     };
   }
 
-  function targetsFor(
-    item: ParsedItem,
-    pool: ModPool,
-  ): Array<CraftTarget & { strategy: Strategy }> {
+  function targetsFor(item: ParsedItem, pool: ModPool): PlannedTarget[] {
     const kept = keepersOf(item, affixesOf(item, pool)).length;
     const most = pool.maxPrefixes + pool.maxSuffixes;
-    const targets: Array<CraftTarget & { strategy: Strategy }> = [];
+    const targets: PlannedTarget[] = [];
     for (const { strategy, size, depth } of [
       { strategy: "cheap", size: Math.max(4, kept + 1), depth: 3 },
       // Only the two best tiers sell for a lot
@@ -462,16 +516,22 @@ export const useProfitCraft = createGlobalState(() => {
       signal: AbortSignal;
     },
   ): Promise<CraftPlan> {
-    const sockets = socketsToAdd(item) * (priceOf(ARTIFICER)?.value ?? 0);
-    const sales = plan.rungs.some(({ price }) => price)
-      ? salesOf(plan.goals, plan.rungs).map((price) =>
-          Math.max(0, price - sockets),
-        )
-      : undefined;
+    const staysMagic = plan.strategy === "magic";
+    // Those who buy a base add sockets at the end
+    const sockets = staysMagic
+      ? 0
+      : socketsToAdd(item) * (priceOf(ARTIFICER)?.value ?? 0);
+    const sales = (staysMagic ? magicSalesOf : salesOf)(
+      plan.goals,
+      plan.rungs,
+    ).map((price) => Math.max(0, price - sockets));
+    const hasPrices = plan.rungs.some(({ price }) => price);
+    if (staysMagic && !hasPrices) return { ...plan, route: null };
     const route = await routeTo(item, pool, target, {
-      basePrice: sales ? itemPrice : basePrice,
+      basePrice: hasPrices ? itemPrice : basePrice,
       startValue: itemPrice,
-      sales,
+      sales: hasPrices ? sales : undefined,
+      staysMagic,
       perfectOrbs:
         plan.strategy === "high_end" &&
         item.rarity === ItemRarity.Magic &&
@@ -479,9 +539,9 @@ export const useProfitCraft = createGlobalState(() => {
       signal,
     });
     const revenue = route?.revenue;
-    if (sales && !itemPrice && (route?.isLoss || !route?.steps.length)) {
+    if (hasPrices && !itemPrice && (route?.isLoss || !route?.steps.length)) {
       // It's on the way to the target, and here is where it ends
-      const price = sales[target.start.hits];
+      const price = salePriceOf({ sales, staysMagic }, target.start);
       return { ...plan, route, cost: 0, revenue: price, profit: price };
     }
     return {
@@ -502,7 +562,7 @@ export const useProfitCraft = createGlobalState(() => {
       ...money
     }: Pick<
       RouteProblem,
-      "basePrice" | "startValue" | "sales" | "perfectOrbs"
+      "basePrice" | "startValue" | "sales" | "staysMagic" | "perfectOrbs"
     > & {
       signal: AbortSignal;
     },
@@ -547,7 +607,7 @@ export const useProfitCraft = createGlobalState(() => {
     stop,
     recipes,
     loadRecipes,
-    recipesChecked,
+    recipesProgress,
     recipesError,
     isSearching,
     findRecipes,
@@ -556,14 +616,18 @@ export const useProfitCraft = createGlobalState(() => {
   };
 });
 
-function newPlan(target: CraftTarget & { strategy: Strategy }): CraftPlan {
+function newPlan(target: PlannedTarget): CraftPlan {
   const { strategy, goals } = target;
   return {
     strategy,
     goals,
     reached: reachedBy(target),
-    rungs: rungsOf(goals),
+    rungs: strategy === "magic" ? magicRungsOf(goals) : rungsOf(goals),
   };
+}
+
+function magicTargetFor(item: ParsedItem, pool: ModPool): PlannedTarget {
+  return { ...chooseMagicTarget(item, pool), strategy: "magic" };
 }
 
 function reachedBy({ goals, start }: CraftTarget): boolean[] {
@@ -579,10 +643,8 @@ function planToFollow(
   { item, plans, selected }: ItemAdvice,
   next: ParsedItem,
 ): CraftPlan | undefined {
-  const isSame =
-    item?.info.refName === next.info.refName &&
-    // Any of the bases of a batch, better ones too
-    (next.itemLevel ?? 0) >= (item.itemLevel ?? 0);
+  // Any of the bases of a batch, better ones too
+  const isSame = item != null && isAsGoodAs(next, item);
   const plan = plans[selected];
   return isSame && plan?.route !== undefined ? plan : undefined;
 }

@@ -75,3 +75,53 @@ export function salesOf(goals: TargetGoal[], rungs: Rung[]): number[] {
     return highest;
   });
 }
+
+/** Magic items with one of the modifiers, prices are looked up for all */
+export function magicRungsOf(goals: TargetGoal[]): Rung[] {
+  return goals.map((_, idx) => ({ hits: 1 << idx }));
+}
+
+/** Indexes of goals, which are sorted by demand, the best of each side first */
+export function bestOfSidesFirst(goals: TargetGoal[]): number[] {
+  const place = goals.map(
+    ({ side }, idx) =>
+      goals.slice(0, idx).filter((g) => g.side === side).length,
+  );
+  return [...goals.keys()].sort((a, b) => place[a] - place[b]);
+}
+
+const trusted = ({ price = 0, isUncertain }: Rung) =>
+  price * (isUncertain ? UNCERTAIN : 1);
+
+/** The best prefix with the best suffix, once it's known which are the best */
+export function bestPairOf(
+  goals: TargetGoal[],
+  singles: Rung[],
+): Rung | undefined {
+  const bestOf = (side: Side) =>
+    singles
+      .filter((_, idx) => goals[idx].side === side)
+      .filter(({ price }) => price)
+      .sort((a, b) => trusted(b) - trusted(a))[0];
+  const prefix = bestOf("prefix");
+  const suffix = bestOf("suffix");
+  return prefix && suffix && { hits: prefix.hits | suffix.hits };
+}
+
+/** Same as `salesOf`, but for magic items. The last rung can be a pair. */
+export function magicSalesOf(goals: TargetGoal[], rungs: Rung[]): number[] {
+  const singles = goals.map((_, idx) => trusted(rungs[idx]));
+  const pair = rungs[goals.length] as Rung | undefined;
+  const sumOf = (hits: number) =>
+    singles.reduce((sum, price, idx) => sum + (has(hits, idx) ? price : 0), 0);
+  // How much more a pair is worth than its parts is about the same for all
+  const ratio = pair?.price ? trusted(pair) / sumOf(pair.hits) : 0;
+
+  return Array.from({ length: 1 << goals.length }, (_, hits) => {
+    const own = singles.filter((_, idx) => has(hits, idx));
+    // The second one doesn't make it worse, it can be removed
+    const highest = Math.max(0, ...own);
+    const isPair = own.length === 2 && own.every((price) => price > 0);
+    return isPair ? Math.max(highest, ratio * sumOf(hits)) : highest;
+  });
+}

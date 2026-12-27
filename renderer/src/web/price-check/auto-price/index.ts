@@ -3,7 +3,9 @@ import { AppConfig } from "@/web/Config";
 import { useLeagues } from "@/web/background/Leagues";
 import { usePoeninja } from "@/web/background/Prices";
 import type { PriceCheckWidget } from "@/web/overlay/interfaces";
+import { createFilters } from "../filters/create-item-filters";
 import { createPresets } from "../filters/create-presets";
+import { createExactStatFilters } from "../filters/create-stat-filters";
 import type { FilterPreset, StatFilter } from "../filters/interfaces";
 import { presetOptionsFromConfig } from "../filters/preset-options";
 import { apiToSatisfySearch } from "../trade/common";
@@ -52,6 +54,11 @@ export interface PriceQuote {
 export interface AutoPriceOptions {
   /** Default 3, more than one is used only if results are not conclusive */
   maxSearches?: number;
+  /**
+   * Compare a white or magic item only with others that are bought to craft on:
+   * same rarity, base, item level, best tiers, extra sockets and quality
+   */
+  asBase?: boolean;
   signal?: AbortSignal;
 }
 
@@ -65,11 +72,28 @@ export async function autoPriceItem(
   item: ParsedItem,
   opts: AutoPriceOptions = {},
 ): Promise<PriceQuote> {
-  const { signal, maxSearches = 3 } = opts;
+  const { signal, maxSearches = 3, asBase = false } = opts;
   signal?.throwIfAborted();
 
   const league = useLeagues().selectedId.value;
   if (!league) throw new Error("League is not selected");
+
+  if (asBase) {
+    const options = presetOptionsFromConfig(league);
+    return search(
+      item,
+      {
+        id: "filters.preset_base_item",
+        filters: createFilters(item, {
+          ...options,
+          currency: null,
+          exact: true,
+        }),
+        stats: createExactStatFilters(item, item.statsByType, options),
+      },
+      signal,
+    );
+  }
 
   const { presets, active } = createPresets(item, {
     ...presetOptionsFromConfig(league),

@@ -142,6 +142,8 @@ export interface CraftProblem {
    * it all the goals are reached at the lowest cost, however many bases it takes.
    */
   sales?: number[];
+  /** Sold as a base for others to craft on, so it must not become rare */
+  staysMagic?: boolean;
   /** What the item can be sold for as it is now */
   startValue?: number;
   /**
@@ -261,6 +263,20 @@ function decode(key: number): CraftState {
 }
 // #endregion
 
+// Buyers of a magic base want the other slot open, or have to clear it
+const BLOCKED_SLOT = 0.7;
+
+/** What the item can be sold for in a batch */
+export function salePriceOf(
+  { sales, staysMagic }: Pick<CraftProblem, "sales" | "staysMagic">,
+  { hits, junk }: CraftState,
+): number {
+  const price = sales?.[hits] ?? 0;
+  return staysMagic && junk.prefix + junk.suffix > 0
+    ? price * BLOCKED_SLOT
+    : price;
+}
+
 export function solve(problem: CraftProblem): CraftSolution {
   const { goals, pool, itemLevel, category, basePrice, sales } = problem;
   const capacity: Record<Side, number> = {
@@ -328,13 +344,38 @@ export function solve(problem: CraftProblem): CraftSolution {
   }
   const weightsCache = new Map<string, Weights>();
 
-  function weightsFor(minLevel: number, boosted?: string[]): Weights {
-    const key = `${minLevel} ${boosted?.join()}`;
+  /** The best tier this item can have */
+  const topLevelOf = new Map(
+    pool.families.map((family) => [
+      family,
+      Math.max(
+        0,
+        ...family.tiers
+          .filter(([level, weight]) => level <= itemLevel && weight > 0)
+          .map(([level]) => level),
+      ),
+    ]),
+  );
+
+  /**
+   * The minimum modifier level of an orb never excludes a modifier entirely, the
+   * best tier can always be added. `isStrict` is for counting only by level.
+   */
+  function weightsFor(
+    minLevel: number,
+    boosted?: string[],
+    isStrict = false,
+  ): Weights {
+    const key = `${minLevel} ${boosted?.join()} ${isStrict}`;
     const cached = weightsCache.get(key);
     if (cached) return cached;
 
-    const sum = (family: ModFamily, from: number) => {
+    const sum = (family: ModFamily, wanted: number) => {
       if (family.lich) return 0;
+      const floor = isStrict
+        ? minLevel
+        : Math.min(minLevel, topLevelOf.get(family) ?? 0);
+      const from = Math.max(floor, wanted);
       const boost = boosted?.some((tag) => family.tags?.includes(tag))
         ? CATALYST_BOOST
         : 1;
@@ -351,20 +392,18 @@ export function solve(problem: CraftProblem): CraftSolution {
       total: {
         prefix: sumAll(
           pool.families.filter(({ side }) => side === "prefix"),
-          minLevel,
+          0,
         ),
         suffix: sumAll(
           pool.families.filter(({ side }) => side === "suffix"),
-          minLevel,
+          0,
         ),
       },
       hit: goals.map((goal) =>
-        goal.source === "pool"
-          ? sumAll(goal.families, Math.max(minLevel, goal.minLevel))
-          : 0,
+        goal.source === "pool" ? sumAll(goal.families, goal.minLevel) : 0,
       ),
       family: goals.map((goal) =>
-        goal.source === "pool" ? sumAll(goal.families, minLevel) : 0,
+        goal.source === "pool" ? sumAll(goal.families, 0) : 0,
       ),
     };
     weightsCache.set(key, weights);
@@ -575,8 +614,12 @@ export function solve(problem: CraftProblem): CraftSolution {
         .map((goal) => goal.minLevel),
       DESECRATED_LEVEL,
     );
-    const { total } = weightsFor(EXALTED[1].minLevel);
-    const above = weightsFor(Math.max(lowest, EXALTED[1].minLevel)).total;
+    const { total } = weightsFor(EXALTED[1].minLevel, undefined, true);
+    const above = weightsFor(
+      Math.max(lowest, EXALTED[1].minLevel),
+      undefined,
+      true,
+    ).total;
     return total[side] > 0 ? 1 - above[side] / total[side] : 0;
   });
 
@@ -646,6 +689,7 @@ export function solve(problem: CraftProblem): CraftSolution {
           draw(magic, orb.minLevel),
         ];
       }
+      if (problem.staysMagic) return;
       let rare: Chances | null = certain(changed(s, { rarity: Rarity.Rare }));
       for (let i = 0; i < 4 && rare; ++i) rare = draw(rare, 0);
       yield [{ kind: "alchemy", materials: [one(ALCHEMY)] }, rare];
@@ -666,6 +710,10 @@ export function solve(problem: CraftProblem): CraftSolution {
           ];
         }
       }
+      // Clears the slot for another Orb of Augmentation
+      yield [{ kind: "annul", materials: [one(ANNULMENT)] }, remove(s)];
+      if (problem.staysMagic) return;
+
       const rare = changed(s, { rarity: Rarity.Rare });
       for (const orb of REGAL) {
         yield [
@@ -684,8 +732,6 @@ export function solve(problem: CraftProblem): CraftSolution {
           withGoal(rare, idx, true),
         ];
       }
-      // Clears the slot for another Orb of Augmentation
-      yield [{ kind: "annul", materials: [one(ANNULMENT)] }, remove(s)];
       return;
     }
 
@@ -995,8 +1041,8 @@ export function solve(problem: CraftProblem): CraftSolution {
         }
         at = next[picked];
       }
-      const { hits } = decode(keys[at]);
-      return { cost, revenue: sales?.[hits] ?? 0, hits };
+      const state = decode(keys[at]);
+      return { cost, revenue: salePriceOf(problem, state), hits: state.hits };
     });
 
     const materials = new Map<string, number>();
@@ -1039,7 +1085,7 @@ export function solve(problem: CraftProblem): CraftSolution {
       moves,
       keys.map((key, idx) =>
         Math.max(
-          sales[decode(key).hits],
+          salePriceOf(problem, decode(key)),
           idx === startIdx ? (problem.startValue ?? 0) : 0,
         ),
       ),

@@ -445,6 +445,46 @@ export function chooseTarget(
   return { goals, ...stateOf(item, affixes, goals) };
 }
 
+const MAGIC_GOALS_PER_SIDE = 3;
+
+/**
+ * Modifiers of the best tier that others would craft on. Any of them is enough
+ * to sell a magic item, and two are worth more.
+ */
+export function chooseMagicTarget(
+  item: ParsedItem,
+  pool: ModPool,
+): CraftTarget {
+  const itemLevel = item.itemLevel ?? 0;
+  const affixes = affixesOf(item, pool);
+  const own = affixes.filter(({ rank }) => rank === 0).map((a) => a.family);
+  const candidates = poolCandidates(item, pool, 0)
+    .filter(({ demand }) => demand.weight >= MIN_DEMAND)
+    .sort(
+      (a, b) =>
+        Number(own.includes(b.goal.families[0])) -
+          Number(own.includes(a.goal.families[0])) ||
+        b.demand.weight - a.demand.weight,
+    )
+    // Elemental resistances are one goal
+    .filter(
+      ({ goal }, idx, all) =>
+        !isResistance(goal) ||
+        idx === all.findIndex((other) => isResistance(other.goal)),
+    );
+  const chosen = (["prefix", "suffix"] as const).flatMap((side) =>
+    candidates
+      .filter(({ goal }) => goal.side === side)
+      .slice(0, MAGIC_GOALS_PER_SIDE),
+  );
+  const goals = mergeResistances(chosen, pool, itemLevel, 0);
+  return { goals, ...stateOf(item, affixes, goals) };
+}
+
+function isResistance({ families: [{ refs }] }: CraftGoal) {
+  return refs.length === 1 && RESISTANCE.test(refs[0]);
+}
+
 /** Lowest level that is still good */
 function goodLevel(family: ModFamily, itemLevel: number, accepted: number) {
   const tiers = tiersFor(family, itemLevel);
@@ -576,10 +616,7 @@ function mergeResistances(
   depth: number,
 ): TargetGoal[] {
   const isMissing = ({ goal }: Candidate) =>
-    !goal.affix &&
-    goal.source === "pool" &&
-    goal.families[0].refs.length === 1 &&
-    RESISTANCE.test(goal.families[0].refs[0]);
+    !goal.affix && goal.source === "pool" && isResistance(goal);
   const missing = chosen.filter(isMissing);
   if (!missing.length) return chosen.map(({ goal }) => goal);
 

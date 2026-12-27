@@ -3,13 +3,28 @@
     <div class="flex items-baseline gap-2">
       <h2 class="mr-auto text-gray-400">{{ t(":recipes_title") }}</h2>
       <span v-if="isSearching" class="text-sm text-gray-500">{{
-        t(":recipes_progress", [recipesChecked, RECIPE_BASES.length])
+        t(":recipes_progress", [
+          recipesProgress?.checked,
+          recipesProgress?.total,
+        ])
       }}</span>
       <button v-if="isSearching" :class="$style.btn" @click="stopRecipes">
         <i class="fas fa-stop"></i> {{ t(":stop") }}
       </button>
-      <button v-else :class="$style.btn" @click="findRecipes">
+      <button v-else :class="$style.btn" @click="findRecipes(kinds)">
         <i class="fas fa-search"></i> {{ t(":recipes_find") }}
+      </button>
+    </div>
+    <div class="flex gap-1 py-1">
+      <button
+        v-for="kind in RECIPE_KINDS"
+        :key="kind"
+        :class="[$style.btn, { [$style.off]: !kinds.includes(kind) }]"
+        :disabled="isSearching"
+        :title="t(`:recipes_${kind}_help`)"
+        @click="toggle(kind)"
+      >
+        {{ t(`:recipes_${kind}`) }}
       </button>
     </div>
     <div v-if="recipesError" class="text-orange-400">
@@ -20,7 +35,7 @@
     </div>
     <div v-else class="text-sm text-gray-500">
       {{
-        recipesChecked === null || isSearching
+        !recipesProgress || isSearching
           ? t(":recipes_hint")
           : t(":recipes_none")
       }}
@@ -40,16 +55,14 @@
       <tbody>
         <tr
           v-for="recipe in recipes"
-          :key="`${recipe.refName} ${recipe.plan.strategy}`"
+          :key="`${recipe.refName} ${recipe.exceptional} ${recipe.plan.strategy}`"
           class="cursor-pointer border-t border-gray-700 hover:bg-gray-700"
           data-qa="recipe"
           @click="selectRecipe(recipe)"
         >
           <td class="truncate">
             {{ nameOf(recipe.refName) }}
-            <span class="text-sm text-gray-500">{{
-              t(`:strategy_${recipe.plan.strategy}`)
-            }}</span>
+            <span class="text-sm text-gray-500">{{ kindText(recipe) }}</span>
           </td>
           <td>{{ money(recipe.basePrice) }}</td>
           <td>{{ money(recipe.plan.cost!) }}</td>
@@ -62,18 +75,18 @@
 </template>
 
 <script setup lang="ts">
-import { watch } from "vue";
+import { shallowRef, watch } from "vue";
 import { useLeagues } from "@/web/background/Leagues";
 import { useI18nNs } from "@/web/i18n";
 import { money, nameOf, percent } from "./format.js";
 import { BATCH_SIZE } from "./plan.js";
-import { useProfitCraft } from "./profit-craft.js";
-import { RECIPE_BASES } from "./recipe-bases.js";
+import { Recipe, useProfitCraft } from "./profit-craft.js";
+import { RECIPE_KINDS, RecipeKind } from "./recipe-bases.js";
 
 const { t } = useI18nNs("profit_craft");
 const {
   recipes,
-  recipesChecked,
+  recipesProgress,
   recipesError,
   isSearching,
   findRecipes,
@@ -82,10 +95,25 @@ const {
   loadRecipes,
 } = useProfitCraft();
 
+const kinds = shallowRef<RecipeKind[]>(RECIPE_KINDS);
+function toggle(kind: RecipeKind) {
+  const isOn = kinds.value.includes(kind);
+  // Something has to be searched for
+  if (isOn && kinds.value.length === 1) return;
+  kinds.value = RECIPE_KINDS.filter(
+    (other) => (other === kind) !== kinds.value.includes(other),
+  );
+}
+
+function kindText({ exceptional, plan: { strategy } }: Recipe) {
+  const text = t(`:strategy_${strategy}`);
+  return exceptional ? `${text}, ${t(`:exceptional_${exceptional}`)}` : text;
+}
+
 watch(
   useLeagues().selectedId,
   () => {
-    if (recipesChecked.value === null) loadRecipes();
+    if (!recipesProgress.value) loadRecipes();
   },
   { immediate: true },
 );
@@ -98,5 +126,9 @@ watch(
   &:hover {
     @apply bg-gray-700;
   }
+}
+
+.off {
+  @apply bg-transparent text-gray-500;
 }
 </style>

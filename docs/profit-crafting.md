@@ -25,11 +25,19 @@ Press `Ctrl + G` on the item again after every step. The plan continues from wha
 
 ### Recipes to repeat
 
-**Find recipes** checks 32 white bases at item level 82 and lists those that earn a profit, the best first. The trade site limits searches, so it takes a while, and you can play in the meantime. The list is kept until the next search.
+**Find recipes** checks white bases at item level 82 and lists those that earn a profit, the best first. Choose what to look for:
+
+- **Magic bases**: a white base with one or two modifiers of the best tier, sold as a magic item for others to craft on. Checks amulets, rings, belts, weapons, quivers and armour.
+- **Exceptional**: the same with Exceptional white bases, which have one more socket than normal, or more than 20% quality. Jewellery and quivers can't be Exceptional.
+- **Rare items**: finished rare items, both cheap and high end.
+
+The trade site limits searches, so all three together can take more than an hour. You can play in the meantime, and the best recipes so far are already in the list. The list is kept until the next search.
 
 Click a recipe to use it, then press `Ctrl + G` on every base you craft. **Batch of 10** is how often ten bases together end with a profit.
 
-Bows, maces and other martial weapons are not checked, because the app doesn't know the damage of their bases. The guide works when you hover over one.
+Magic bases are priced by searches for the same base, item level and modifiers. The app searches for every modifier alone and for the best prefix together with the best suffix, and estimates other pairs from these. An unwanted modifier in the other slot takes 30% off the price, which is a guess.
+
+Bows, maces and other martial weapons are checked only as magic bases, because the app doesn't know the damage of their bases and can't tell what a finished one is worth. The guide works when you hover over one.
 
 ### What it can use
 
