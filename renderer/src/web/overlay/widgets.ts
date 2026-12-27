@@ -52,6 +52,7 @@ export interface PriceCheckWidget extends Widget {
   builtinBrowser: boolean;
   defaultAllSelected: boolean;
   itemHoverTooltip: "off" | "keybind" | "always";
+  isHoverTooltipMigrated?: boolean;
   alwaysShowTier: boolean;
   coreCurrency: "exalted" | "chaos";
   currencyVolume: "none" | "value" | "item" | "both";

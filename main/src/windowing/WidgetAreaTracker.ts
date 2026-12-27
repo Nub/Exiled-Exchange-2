@@ -1,5 +1,6 @@
 import { Rectangle, Point, screen } from "electron";
-import { uIOhook, UiohookMouseEvent } from "uiohook-napi";
+import type { UiohookMouseEvent } from "uiohook-napi";
+import { input as uIOhook, isHyprland } from "../platform";
 import type { OverlayWindow } from "./OverlayWindow";
 import type { ServerEvents } from "../server";
 
@@ -20,7 +21,7 @@ export class WidgetAreaTracker {
         this.from = screen.dipToScreenPoint(opts.from);
         // NOTE: bug in electron accepting only integers
         this.area = screen.dipToScreenRect(null, roundRect(opts.area));
-      } else if (process.platform === "linux") {
+      } else if (process.platform === "linux" && !isHyprland) {
         this.closeThreshold = opts.closeThreshold * opts.dpr;
 
         const display = screen.getDisplayNearestPoint(opts.from);

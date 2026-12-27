@@ -1,4 +1,5 @@
-import { uIOhook, UiohookKey } from "uiohook-napi";
+import { UiohookKey } from "uiohook-napi";
+import { input as uIOhook, isHyprland } from "../platform";
 import type { ServerEvents } from "../server";
 import type { GameConfig } from "../host-files/GameConfig";
 import type { OverlayWindow } from "./OverlayWindow";
@@ -31,11 +32,14 @@ export class OverlayVisibility {
       }
     });
 
-    uIOhook.on("mousemove", (e) => {
-      if (!e.altKey) {
-        this.makeVisible();
-      }
-    });
+    // On Hyprland a listener would keep polling the pointer all the time
+    if (!isHyprland) {
+      uIOhook.on("mousemove", (e) => {
+        if (!e.altKey) {
+          this.makeVisible();
+        }
+      });
+    }
   }
 
   private makeVisible() {
