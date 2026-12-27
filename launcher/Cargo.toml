@@ -1,0 +1,9 @@
+[package]
+name = "exiled-exchange-2-launch"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Runs Exiled Exchange 2 for as long as the game is running"
+
+[dependencies]
+libc = "0.2"

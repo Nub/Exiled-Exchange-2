@@ -26,6 +26,7 @@ if (process.platform !== "darwin") {
 }
 app.enableSandbox();
 setupPlatform();
+quitWithGame();
 let tray: AppTray;
 
 (async () => {
@@ -138,3 +139,19 @@ let tray: AppTray;
     );
   });
 })();
+
+// Launcher passes PID of the game
+function quitWithGame() {
+  const pid = Number(app.commandLine.getSwitchValue("quit-with-pid"));
+  if (!Number.isInteger(pid) || pid <= 0) return;
+
+  const timer = setInterval(() => {
+    try {
+      process.kill(pid, 0);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "ESRCH") return;
+      clearInterval(timer);
+      app.quit();
+    }
+  }, 500);
+}

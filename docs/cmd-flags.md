@@ -22,5 +22,8 @@ their installation.
 - `--no-hyprland` Disables native Hyprland support (requires Hyprland 0.56+ with
 Lua config, and `wl-clipboard`), and uses X11 to interact with the game.
 
+- `--quit-with-pid=[pid]` Quits when the process with this ID exits. Used by
+`exiled-exchange-2-launch`, see [Start and close with the game](./launch-with-game.md).
+
 Since this tool is built on top of Electron/Chromium,
 it also inherits all [their command-line options](https://www.electronjs.org/docs/latest/api/command-line-switches).

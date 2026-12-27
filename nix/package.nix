@@ -10,6 +10,7 @@
   grim,
   makeWrapper,
   runCommand,
+  rustPlatform,
   wl-clipboard,
 }: let
   pname = "exiled-exchange-2";
@@ -75,6 +76,16 @@
     '';
   };
 
+  launcher = rustPlatform.buildRustPackage {
+    pname = "${pname}-launch";
+    version = (lib.importTOML ../launcher/Cargo.toml).package.version;
+    src = lib.fileset.toSource {
+      root = ../launcher;
+      fileset = lib.fileset.unions [../launcher/Cargo.toml ../launcher/Cargo.lock ../launcher/src];
+    };
+    cargoLock.lockFile = ../launcher/Cargo.lock;
+  };
+
   upstream = appimageTools.extract {
     inherit pname version;
     src = appimage;
@@ -98,12 +109,14 @@ in
     nativeBuildInputs = [makeWrapper];
     extraInstallCommands = ''
       wrapProgram $out/bin/${pname} --add-flags "--sandbox --ozone-platform=x11"
+      # Copied, it looks for the app in its own directory
+      cp ${launcher}/bin/${pname}-launch $out/bin/
       install -Dm644 ${upstream}/${pname}.desktop -t $out/share/applications
       install -Dm644 ${upstream}/${pname}.png -t $out/share/icons/hicolor/512x512/apps
       substituteInPlace $out/share/applications/${pname}.desktop \
         --replace-fail "Exec=AppRun --sandbox %U" "Exec=${pname} %U"
     '';
-    passthru = {inherit main renderer app;};
+    passthru = {inherit main renderer app launcher;};
     meta = {
       description = "Path of Exile 2 price checker, with native Hyprland support";
       homepage = "https://github.com/Nub/Exiled-Exchange-2";
