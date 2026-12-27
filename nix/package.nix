@@ -7,6 +7,7 @@
   asar,
   buildNpmPackage,
   fetchurl,
+  grim,
   makeWrapper,
   runCommand,
   wl-clipboard,
@@ -45,7 +46,31 @@
     '';
     installPhase = ''
       runHook preInstall
-      install -Dt $out dist/main.js dist/vision.js
+      install -Dt $out dist/main.js dist/vision.js assets/runeshape-text.model
+      runHook postInstall
+    '';
+  };
+
+  renderer = buildNpmPackage {
+    pname = "${pname}-renderer";
+    inherit version;
+    src = lib.fileset.toSource {
+      root = ../.;
+      fileset = lib.fileset.unions [../renderer ../ipc];
+    };
+    sourceRoot = "source/renderer";
+    npmDepsHash = "sha256-RB0c1rpp88Fgq1hR/gzoaD78eMqT+Cu3gY/Zq0O2UQg=";
+    npmFlags = ["--ignore-scripts" "--legacy-peer-deps"];
+    npmRebuildFlags = ["--ignore-scripts"];
+    # Without type checking, specs also import files from main
+    buildPhase = ''
+      runHook preBuild
+      npx vite build
+      runHook postBuild
+    '';
+    installPhase = ''
+      runHook preInstall
+      cp -r dist $out
       runHook postInstall
     '';
   };
@@ -93,7 +118,7 @@ in
     inherit pname version;
     src = app;
     # hyprctl must match the running compositor, so it is expected in PATH
-    extraPkgs = _: [wl-clipboard];
+    extraPkgs = _: [grim wl-clipboard];
     nativeBuildInputs = [makeWrapper];
     extraInstallCommands = ''
       wrapProgram $out/bin/${pname} --add-flags "--sandbox --ozone-platform=x11"

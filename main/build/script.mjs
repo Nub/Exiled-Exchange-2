@@ -2,6 +2,7 @@
 import child_process from 'child_process'
 import electron from 'electron'
 import esbuild from 'esbuild'
+import fs from 'fs'
 
 const isDev = !process.argv.includes('--prod')
 
@@ -30,6 +31,8 @@ const visionBuild = await esbuild.build({
   platform: 'node',
   outfile: 'dist/vision.js'
 })
+
+fs.copyFileSync('assets/runeshape-text.model', 'dist/runeshape-text.model')
 
 const mainContext = await esbuild.context({
   entryPoints: ['src/main.ts'],
