@@ -77,6 +77,10 @@
           </tbody>
         </table>
       </template>
+      <exchange-arbitrage
+        :shown="config.wmWants === 'show'"
+        :min-margin="config.minMargin"
+      />
     </div>
   </Widget>
 </template>
@@ -117,6 +121,7 @@ import type { WidgetManager } from "../overlay/interfaces.js";
 import { money, nameOf } from "../profit-craft/format.js";
 import { BenchCraft, findBenchCrafts, Route } from "./bench.js";
 import { marketPriceOf, unitPrice } from "./exchange.js";
+import ExchangeArbitrage from "../exchange-arbitrage/ExchangeArbitrage.vue";
 import PriceSource from "./PriceSource.vue";
 import Widget from "../overlay/Widget.vue";
 
