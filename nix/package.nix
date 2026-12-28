@@ -9,8 +9,8 @@
   fetchurl,
   grim,
   makeWrapper,
+  pkgsStatic,
   runCommand,
-  rustPlatform,
   wl-clipboard,
 }: let
   pname = "exiled-exchange-2";
@@ -76,7 +76,9 @@
     '';
   };
 
-  launcher = rustPlatform.buildRustPackage {
+  # Static, because Steam puts libraries of the system in LD_LIBRARY_PATH. When
+  # glibc of the system has another version than ours, launcher would crash.
+  launcher = pkgsStatic.rustPlatform.buildRustPackage {
     pname = "${pname}-launch";
     version = (lib.importTOML ../launcher/Cargo.toml).package.version;
     src = lib.fileset.toSource {
@@ -84,6 +86,11 @@
       fileset = lib.fileset.unions [../launcher/Cargo.toml ../launcher/Cargo.lock ../launcher/src];
     };
     cargoLock.lockFile = ../launcher/Cargo.lock;
+    doInstallCheck = true;
+    installCheckPhase = ''
+      if $READELF -l $out/bin/${pname}-launch | grep INTERP; then exit 1; fi
+      test "$($out/bin/${pname}-launch echo ok)" = ok
+    '';
   };
 
   upstream = appimageTools.extract {
