@@ -76,8 +76,9 @@
     '';
   };
 
-  # Static, because Steam puts libraries of the system in LD_LIBRARY_PATH. When
-  # glibc of the system has another version than ours, launcher would crash.
+  # Static, because Steam preloads its overlay, that needs libGL which our glibc
+  # can't find. Also LD_LIBRARY_PATH can have glibc of another version. In both
+  # cases dynamic launcher would crash without starting the game.
   launcher = pkgsStatic.rustPlatform.buildRustPackage {
     pname = "${pname}-launch";
     version = (lib.importTOML ../launcher/Cargo.toml).package.version;
