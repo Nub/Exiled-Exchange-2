@@ -13,6 +13,8 @@ export interface ModFamily {
   side: Side;
   refs: string[];
   tags?: string[];
+  /** For every ref, text says "reduced" where the stat says "increased" */
+  negated?: boolean[];
   /** Only for modifiers added by desecration */
   lich?: Lich;
   /** Best tier first */
@@ -96,10 +98,19 @@ export function poolNameOf(item: ParsedItem): string | undefined {
   return attributes.length ? `${armour} (${attributes.join("/")})` : undefined;
 }
 
+/** Names of all pools, for a choice without an item */
+export async function modPoolNames(): Promise<string[]> {
+  return Object.keys((await loadPools()).classes);
+}
+
 export async function modPoolOf(item: ParsedItem): Promise<ModPool | null> {
   const name = poolNameOf(item);
+  return name ? await modPoolByName(name) : null;
+}
+
+export async function modPoolByName(name: string): Promise<ModPool | null> {
   const { classes, families } = await loadPools();
-  if (!name || !classes[name]) return null;
+  if (!classes[name]) return null;
 
   const [maxPrefixes, maxSuffixes, indexes] = classes[name];
   return {

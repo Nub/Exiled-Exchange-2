@@ -1,0 +1,36 @@
+<template>
+  <div class="flex max-w-md flex-col gap-4 p-2">
+    <div>
+      <div class="flex">
+        <label class="flex-1">{{ t(":hotkey") }}</label>
+        <hotkey-input v-model="hotkey" class="w-48" />
+      </div>
+      <div class="mt-1 text-sm text-gray-500">{{ t(":hotkey_help") }}</div>
+    </div>
+  </div>
+</template>
+
+<script lang="ts">
+import { defineComponent, computed } from "vue";
+import { useI18nNs } from "@/web/i18n";
+import { configModelValue, configProp, findWidget } from "../settings/utils.js";
+import HotkeyInput from "../settings/HotkeyInput.vue";
+import type { ModListWidget } from "./widget.js";
+
+export default defineComponent({
+  name: "mod_list.name",
+  components: { HotkeyInput },
+  props: configProp(),
+  setup(props) {
+    const widget = computed(() =>
+      findWidget<ModListWidget>("mod-list", props.config)!,
+    );
+    const { t } = useI18nNs("mod_list");
+
+    return {
+      t,
+      hotkey: configModelValue(() => widget.value, "hotkey"),
+    };
+  },
+});
+</script>

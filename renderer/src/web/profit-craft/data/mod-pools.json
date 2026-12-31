@@ -673,6 +673,7 @@
       "group": 40,
       "side": "suffix",
       "refs": ["#% increased Attribute Requirements"],
+      "negated": [true],
       "tiers": [
         [60, 900, 35, 35],
         [52, 900, 30, 30],
@@ -752,6 +753,7 @@
       "side": "suffix",
       "refs": ["#% increased Duration of Bleeding on You"],
       "tags": ["physical", "ailment"],
+      "negated": [true],
       "tiers": [
         [76, 500, 56, 60],
         [64, 500, 51, 55],
@@ -765,6 +767,7 @@
       "side": "suffix",
       "refs": ["#% increased Poison Duration on you"],
       "tags": ["chaos", "ailment"],
+      "negated": [true],
       "tiers": [
         [76, 500, 56, 60],
         [64, 500, 51, 55],
@@ -853,6 +856,7 @@
       "side": "suffix",
       "refs": ["Hits have #% increased Critical Hit Chance against you"],
       "tags": ["critical"],
+      "negated": [true],
       "lich": "Ulaman",
       "tiers": [[65, 1, 17, 25]]
     },
@@ -861,6 +865,7 @@
       "side": "suffix",
       "refs": ["#% reduced effect of Curses on you"],
       "tags": ["caster", "curse"],
+      "negated": [true],
       "lich": "Amanamu",
       "tiers": [[65, 1, 25, 35]]
     },
@@ -1464,6 +1469,7 @@
       "group": 40,
       "side": "suffix",
       "refs": ["#% increased Attribute Requirements"],
+      "negated": [true],
       "tiers": [
         [60, 750, 35, 35],
         [52, 750, 30, 30],
@@ -1587,6 +1593,7 @@
       "side": "suffix",
       "refs": ["#% increased Poison Duration on you"],
       "tags": ["chaos", "ailment"],
+      "negated": [true],
       "lich": "Ulaman",
       "tiers": [[65, 1, 20, 30]]
     },
@@ -1603,6 +1610,7 @@
       "side": "suffix",
       "refs": ["#% increased Duration of Bleeding on You"],
       "tags": ["physical", "ailment"],
+      "negated": [true],
       "lich": "Kurgal",
       "tiers": [[65, 1, 20, 30]]
     },
@@ -1618,6 +1626,7 @@
       "group": 389,
       "side": "suffix",
       "refs": ["#% increased Slowing Potency of Debuffs on You"],
+      "negated": [true],
       "lich": "Amanamu",
       "tiers": [[65, 1, 12, 20]]
     },
@@ -1934,6 +1943,7 @@
       "group": 40,
       "side": "suffix",
       "refs": ["#% increased Attribute Requirements"],
+      "negated": [true],
       "tiers": [
         [60, 700, 35, 35],
         [52, 700, 30, 30],
@@ -2274,6 +2284,7 @@
       "group": 40,
       "side": "suffix",
       "refs": ["#% increased Attribute Requirements"],
+      "negated": [true],
       "tiers": [
         [60, 800, 35, 35],
         [52, 800, 30, 30],
@@ -3260,6 +3271,7 @@
       "refs": [
         "Equipment and Skill Gems have #% increased Attribute Requirements"
       ],
+      "negated": [true],
       "lich": "Amanamu",
       "tiers": [[65, 1, 10, 15]]
     },
@@ -3448,6 +3460,7 @@
       "group": 213,
       "side": "suffix",
       "refs": ["#% reduced Flask Charges used"],
+      "negated": [true],
       "tiers": [
         [81, 800, 23, 25],
         [72, 800, 20, 22],
@@ -3476,6 +3489,7 @@
       "side": "suffix",
       "refs": ["#% reduced Charm Charges used"],
       "tags": ["charm"],
+      "negated": [true],
       "tiers": [
         [81, 800, 23, 25],
         [72, 800, 20, 22],
@@ -3515,6 +3529,7 @@
         "#% reduced Slowing Potency of Debuffs on You if you've used a Charm Recently"
       ],
       "tags": ["charm"],
+      "negated": [true],
       "lich": "Ulaman",
       "tiers": [[65, 1, 17, 25]]
     },
@@ -4343,6 +4358,7 @@
       "group": 40,
       "side": "suffix",
       "refs": ["#% increased Attribute Requirements"],
+      "negated": [true],
       "tiers": [
         [60, 1, 35, 35],
         [52, 1, 30, 30],
@@ -4483,6 +4499,7 @@
       "group": 40,
       "side": "suffix",
       "refs": ["#% increased Attribute Requirements"],
+      "negated": [true],
       "tiers": [
         [60, 1000, 35, 35],
         [52, 1000, 30, 30],
@@ -4767,6 +4784,7 @@
         "#% increased Movement Speed Penalty from using Skills while moving"
       ],
       "tags": ["speed"],
+      "negated": [true],
       "tiers": [[55, 500, 10, 20]]
     },
     {
@@ -5911,6 +5929,7 @@
       "side": "prefix",
       "refs": ["#% increased Physical Damage", "#% increased Attack Speed"],
       "tags": ["physical", "attack", "speed"],
+      "negated": [false, true],
       "lich": "Kurgal",
       "tiers": [[65, 1, 110, 154, 15, 15]]
     },

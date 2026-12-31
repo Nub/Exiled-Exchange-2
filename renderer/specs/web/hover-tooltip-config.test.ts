@@ -21,6 +21,7 @@ async function load(priceCheck: Partial<PriceCheckWidget>) {
         { wmType: "batch-price", wmFlags: [] },
         { wmType: "profit-craft", wmFlags: [] },
         { wmType: "forge-bench", wmFlags: [] },
+        { wmType: "mod-list", wmFlags: [] },
       ],
     }),
   );

@@ -15,6 +15,7 @@ import WidgetNotepad from "../notepad/WidgetNotepad.vue";
 import WidgetLibrary from "../library/WidgetLibrary.vue";
 import WidgetBatchPrice from "../batch-price/WidgetBatchPrice.vue";
 import WidgetForgeBench from "../forge-bench/WidgetForgeBench.vue";
+import WidgetModList from "../mod-list/WidgetModList.vue";
 import WidgetProfitCraft from "../profit-craft/WidgetProfitCraft.vue";
 
 type WidgetComponent = Component & { widget: WidgetSpec };
@@ -45,3 +46,4 @@ registry.widgets.push(WidgetLibrary as unknown as WidgetComponent);
 registry.widgets.push(WidgetBatchPrice as unknown as WidgetComponent);
 registry.widgets.push(WidgetProfitCraft as unknown as WidgetComponent);
 registry.widgets.push(WidgetForgeBench as unknown as WidgetComponent);
+registry.widgets.push(WidgetModList as unknown as WidgetComponent);

@@ -50,6 +50,16 @@ function refOf(text) {
   );
 }
 
+/** Stat is "increased", but the modifier says "reduced" */
+function isNegated(text) {
+  const unsigned = text.replace(/\+#/g, "#").replace("\\n", "\n");
+  return (
+    !refByText.has(text) &&
+    !refByText.has(unsigned) &&
+    refByNegated.has(unsigned)
+  );
+}
+
 /** Desecrated modifiers belong to one of three liches */
 function lichOf(name) {
   const lich = name.match(/Ulaman|Amanamu|Kurgal/)?.[0];
@@ -80,6 +90,9 @@ for (const [name, { maxPrefixes, maxSuffixes, tiers }] of Object.entries(
         side: tier.side,
         refs,
         ...(tier.tags?.length && { tags: tier.tags }),
+        ...(texts.some(isNegated) && {
+          negated: [...new Set(texts)].map(isNegated),
+        }),
         ...(tier.influence === "Desecrated" && { lich: lichOf(tier.name) }),
         tiers: [],
       });

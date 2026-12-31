@@ -344,7 +344,12 @@ function goalText(goal: TargetGoal): string {
       const tier = acceptedTier(goal, family);
       return family.refs
         .map((statRef, idx) =>
-          statText(statRef, rollsOf(family, tier, idx), orBetter),
+          statText(
+            statRef,
+            rollsOf(family, tier, idx),
+            orBetter,
+            family.negated?.[idx],
+          ),
         )
         .join(", ");
     })

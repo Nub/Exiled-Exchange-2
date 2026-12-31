@@ -38,19 +38,21 @@ export function statText(
   statRef: string,
   rolls: Array<[min: number, max: number]>,
   format: (min: number, max: number) => string,
+  negated = false,
 ): string {
   const found = STAT_BY_REF_V2(statRef);
   let idx = 0;
-  return (found ? matcherOf(found) : statRef).replace(/#/g, () => {
+  return (found ? matcherOf(found, negated) : statRef).replace(/#/g, () => {
     const roll = rolls[idx++];
     return roll ? format(...roll) : "#";
   });
 }
 
-function matcherOf(found: StatOrGroup): string {
+function matcherOf(found: StatOrGroup, negated: boolean): string {
   const stat = "stats" in found ? found.stats[0] : found;
   return (
-    stat.matchers.find((m) => !m.negate && m.value == null) ?? stat.matchers[0]
+    stat.matchers.find((m) => !m.negate === !negated && m.value == null) ??
+    stat.matchers[0]
   ).string;
 }
 
@@ -120,7 +122,12 @@ export function finishedItem(
     const tiers = tiersFor(family, item.itemLevel ?? 0);
     parseStatsFromMod(
       family.refs.map((statRef, idx) =>
-        statText(statRef, rollsOf(family, tier, idx), withRange),
+        statText(
+          statRef,
+          rollsOf(family, tier, idx),
+          withRange,
+          family.negated?.[idx],
+        ),
       ),
       result,
       {

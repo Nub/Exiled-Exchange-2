@@ -10,6 +10,7 @@ import { registry as widgetRegistry } from "./overlay/widget-registry.js";
 import { LibraryWidget } from "./library/widget";
 import type { BatchPriceWidget } from "./batch-price/widget";
 import type { ForgeBenchWidget } from "./forge-bench/widget";
+import type { ModListWidget } from "./mod-list/widget";
 import type { ProfitCraftWidget } from "./profit-craft/widget";
 
 const _config = shallowRef<Config | null>(null);
@@ -764,6 +765,14 @@ function upgradeConfig(_config: Config): Config {
     added.wmId = Math.max(0, ...config.widgets.map((_) => _.wmId)) + 1;
     config.widgets.push(added);
   }
+  if (!config.widgets.some((w) => w.wmType === "mod-list")) {
+    const added = defaultConfig().widgets.find(
+      (w) => w.wmType === "mod-list",
+    ) as ModListWidget;
+    added.hotkey = unusedHotkey(added.hotkey);
+    added.wmId = Math.max(0, ...config.widgets.map((_) => _.wmId)) + 1;
+    config.widgets.push(added);
+  }
   const batchPrice = config.widgets.find(
     (w) => w.wmType === "batch-price",
   ) as BatchPriceWidget;
@@ -871,6 +880,15 @@ function getConfigForHost(): HostConfig {
       shortcut: profitCraft.hotkey,
       keepModKeys: true,
       action: { type: "copy-item", target: "profit-craft" },
+    });
+  }
+
+  const modList = AppConfig("mod-list") as ModListWidget;
+  if (modList.hotkey) {
+    actions.push({
+      shortcut: modList.hotkey,
+      keepModKeys: true,
+      action: { type: "copy-item", target: "mod-list" },
     });
   }
 

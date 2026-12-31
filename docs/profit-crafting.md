@@ -4,6 +4,17 @@ title: Profit crafting
 
 Plans how to turn an item into something that sells for more than it costs to make, and lists every step. You do the crafting yourself. Open it with the <i>hammer</i> icon in the overlay menu.
 
+## Modifiers and item levels
+
+Hover over an item and press `Ctrl + M` to list every modifier its base can have. Without an item, open the window with the <i>list</i> icon and choose a base.
+
+- Each modifier shows the best tier for this item level, the item level that tier needs, and the odds. Click it to see every tier.
+- Modifiers on the item go first. An orange line shows when the best tier needs a higher item level.
+- Change the item level to see what another base could have.
+- Search looks for words in the text and for tags such as `elemental`.
+
+Modifiers that come only from desecration or from Perfect and corrupted essences are listed separately. Jewels, flasks, charms and tablets are not covered.
+
 ## Crafting guide
 
 Hover over a normal, magic or rare item and press `Ctrl + G`. The guide:
